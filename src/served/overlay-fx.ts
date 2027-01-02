@@ -13,7 +13,10 @@ import {
 } from "./overlay-stage.ts";
 import type { Player, Span } from "./overlay-stage.ts";
 import { dot } from "./pixels.ts";
-import { textWidth } from "./overlay-frame.ts";
+import { setFont, textWidth } from "./overlay-frame.ts";
+import { clampLabelX } from "./crown.ts";
+import { overlaps } from "./overlay-labels.ts";
+import type { Box } from "./overlay-labels.ts";
 import { BOSS_SOUNDS } from "./overlay-boss-sounds.ts";
 import type { BossSoundKind } from "./overlay-boss-sounds.ts";
 
@@ -313,7 +316,7 @@ export function playSound(
 // Die face above the fighter who rolled: it tumbles for a moment, then settles on the rolled value.
 // The pips of each face as cells of a 3x3 grid, read left to right and top to bottom.
 const PIPS = ["", "4", "08", "048", "0268", "02468", "023568"];
-function drawDie(p: Player, x: number, y: number, s: number, now: number) {
+function drawDie(p: Player, x: number, clearY: number, now: number) {
   const d = p.die;
   if (!d || now >= d.until) return;
   const age = now - d.start,
@@ -323,7 +326,7 @@ function drawDie(p: Player, x: number, y: number, s: number, now: number) {
     34 * (rolling ? 0.85 + 0.15 * Math.sin(age / 35) : Math.min(1.15, 1 + Math.max(0, (420 - age) / 400) * 0.15));
   ctx.save();
   ctx.globalAlpha = Math.min(1, (d.until - now) / 250);
-  ctx.translate(x, y - s - 66);
+  ctx.translate(x, clearY - 26);
   if (rolling) ctx.rotate(Math.sin(age / 40) * 0.5);
   ctx.fillStyle = d.value === 6 && !rolling ? "#fde047" : "#ffffff";
   ctx.strokeStyle = "rgba(0,0,0,.85)";
@@ -445,7 +448,15 @@ export function drawBanners(now: number) {
 }
 // The ring color an animation flashes around its fighter.
 const RING: Partial<Record<string, string>> = { heal: "#4ade80", hit: "#fb7185", respawn: "#bfdbfe" };
-export function drawEffects(p: Player, x: number, y: number, now: number, s: number, animNow: number) {
+export function drawEffects(
+  p: Player,
+  x: number,
+  y: number,
+  now: number,
+  s: number,
+  animNow: number,
+  clearY = y - s - 40,
+) {
   const anim = p.anim && animNow < p.anim.until ? p.anim : null;
   const ring = anim && RING[anim.kind];
   if (anim && ring) {
@@ -460,19 +471,61 @@ export function drawEffects(p: Player, x: number, y: number, now: number, s: num
     ctx.restore();
   }
   drawStrikeFx(p, x, y, s, now);
-  if (p.floatText && now < p.floatText.until) {
-    const t = 1 - (p.floatText.until - now) / p.floatText.life;
-    ctx.save();
+  drawDie(p, x, clearY, now);
+}
+const FLOAT_FONT = "bold 28px system-ui, sans-serif";
+export type FloatItem = {
+  ft: NonNullable<Player["floatText"]>;
+  x: number;
+  clearY: number;
+  healthTopY: number | null;
+  barHalfW: number;
+};
+/** Floating hit text: starts clear above bars, bubbles, pets and hats, rises 30 px and fades, never bobs down. */
+export function drawFloatTexts(items: FloatItem[], bars: Box[], bubbles: Box[], now: number) {
+  const placed: Box[] = [];
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "rgba(0,0,0,.85)";
+  for (const item of items) {
+    const ft = item.ft;
+    const w = textWidth(ctx, FLOAT_FONT, ft.text);
+    const t = 1 - (ft.until - now) / ft.life;
+    const baseStart = item.clearY - 6;
+    let x = clampLabelX(item.x, w, width);
+    let drawY: number;
+    if (baseStart < 28 && item.healthTopY !== null) {
+      const dir = item.x <= width / 2 ? 1 : -1;
+      x = clampLabelX(item.x + dir * (item.barHalfW + 8 + w / 2), w, width);
+      drawY = Math.max(28, item.healthTopY + 8 - t * 30);
+      placed.push({ lo: x - w / 2 - 4, hi: x + w / 2 + 4, top: drawY - 22, bottom: drawY + 4 });
+    } else {
+      let start = baseStart - (ft.extraLift ?? 0);
+      const boxAt = (s: number): Box => ({
+        lo: x - w / 2 - 4,
+        hi: x + w / 2 + 4,
+        top: s - 54,
+        bottom: s + 4,
+      });
+      for (let i = 0; i < 6; i++) {
+        const box = boxAt(start);
+        const hits = [...bars, ...bubbles, ...placed].filter((o) => overlaps(box, o));
+        if (!hits.length) break;
+        start = Math.min(...hits.map((h) => h.top)) - 6;
+      }
+      const lift = Math.max(ft.extraLift ?? 0, baseStart - start);
+      ft.extraLift = lift;
+      const finalStart = baseStart - lift;
+      drawY = Math.max(28, finalStart - t * 30);
+      placed.push(boxAt(finalStart));
+    }
     ctx.globalAlpha = Math.min(1, 2 - t * 2);
-    ctx.font = "bold 28px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = "rgba(0,0,0,.85)";
-    ctx.fillStyle = p.floatText.color;
-    outlined(p.floatText.text, x, y - s - 46 - t * 30);
-    ctx.restore();
+    setFont(ctx, FLOAT_FONT);
+    ctx.fillStyle = ft.color;
+    outlined(ft.text, x, drawY);
   }
-  drawDie(p, x, y, s, now);
+  ctx.restore();
 }
 export function drawParticles(now: number, dt: number) {
   prune(particles, (s) => now - s.born > s.life || !players.has(s.owner.key));

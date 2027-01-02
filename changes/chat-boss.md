@@ -15,3 +15,4 @@ Chat boss fights: a mod or the broadcaster types `!boss` while live and everyone
 - New: The top hitter on a beaten boss wins the "Boss Slayer" title.
 - New: Each of the six bosses arrives in its own way, from a golem built out of falling boulders to a serpent that bursts up from below.
 - New: `overlay.html?demo=1&arena=1&boss=1` or `boss=<id>` previews a full chat boss fight.
+- Fixed: Fighter names stay visible when fighters stand close together, and hit text no longer covers health numbers.

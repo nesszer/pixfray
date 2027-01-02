@@ -106,7 +106,8 @@ Write one line for yourself before laying anything out: who opens this page and 
   effects switch; duel sounds turn on with `sound=1` or the channel's duel sounds switch. Bubbles turn off with
   `bubbles=0` or the channel's chat bubbles switch (`src/served/switches.ts`, one entry per switch). Size and
   cap come from the URL options in `docs/PAGES.md`.
-- Nameplates stay readable over any game: solid dark plate, 1px border, 14 px bold text.
+- Name tags are outlined game text (16 px bold, title 13 px), never a plate. They share two rows under the floor line: a tag in the way slides sideways up to half a fighter, then drops to the title row; a name beats a title. Floating text and dice start above the health numbers, pets and hats.
+- Light is a stepped round pixel glow (drawPixelGlow), never stacked boxes.
 
 ## 7. Responsive
 

@@ -158,6 +158,49 @@ export function fillSquare(x: number, y: number, w: number, h: number, color: st
   ctx.restore();
 }
 
+export type PixelGlowRing = readonly [share: number, color: string, alpha: number];
+
+/** Stepped round pixel light: one rectangle per row, no gradient, blur or shadow. */
+export function drawPixelGlow(
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  cell: number,
+  rings: readonly PixelGlowRing[],
+  strength = 1,
+  floorY?: number,
+) {
+  if (strength <= 0 || cell <= 0 || rx <= 0 || ry <= 0) return;
+  ctx.save();
+  const baseAlpha = ctx.globalAlpha;
+  const cy0 = Math.round(cy);
+  const floor = floorY === undefined ? undefined : Math.round(floorY);
+  for (const ring of rings) {
+    const [share, color, alpha] = ring;
+    const rrx = rx * share;
+    const rry = ry * share;
+    const ringAlpha = alpha * strength;
+    if (ringAlpha <= 0 || rrx <= 0 || rry <= 0) continue;
+    const nRows = Math.ceil(rry / cell);
+    for (let r = -nRows; r < nRows; r++) {
+      const rowTop = cy0 + r * cell;
+      const rowBot = rowTop + cell;
+      if (floor !== undefined && rowTop >= floor) continue;
+      const h = floor !== undefined ? Math.min(rowBot, floor) - rowTop : cell;
+      if (h <= 0) continue;
+      const v = (rowTop + cell / 2 - cy) / rry;
+      if (Math.abs(v) >= 1) continue;
+      const halfCells = Math.round((rrx * Math.sqrt(1 - v * v)) / cell);
+      if (halfCells <= 0) continue;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = baseAlpha * ringAlpha;
+      ctx.fillRect(Math.round(cx - halfCells * cell), rowTop, halfCells * 2 * cell, h);
+    }
+  }
+  ctx.restore();
+}
+
 /** The fallback drop's growing three-row shadow. */
 export function drawDropShadow(m: BossMetrics, place: number, floorY: number, elapsed: number) {
   if (elapsed < (BEAT_TIMES[0] ?? 0) || elapsed >= SETTLE_END) return;
@@ -232,17 +275,33 @@ export function drawGolemProps(m: BossMetrics, place: number, floorY: number, el
   const step = switches.overlayFx && elapsed >= 2060 ? Math.min(4, Math.floor((elapsed - 2060) / 100)) : -1;
   if (step >= 0) {
     const lightMul = (step + 1) / 5;
-    const rects: [number, number][] = [
-      [1.3, 3],
-      [1.15, 14],
-      [1.0, 28],
-      [0.75, 46],
-    ];
-    for (const [wFrac, hCells] of rects) {
-      const w = Math.round(wFrac * m.bodyW);
-      const h = hCells * c;
-      fillSquare(Math.round(place - w / 2), Math.round(floorY - h), w, h, "#f97316", 0.13 * lightMul);
-    }
+    drawPixelGlow(
+      place,
+      floorY - 20 * c,
+      0.66 * m.bodyW,
+      30 * c,
+      2 * c,
+      [
+        [1, "#f97316", 0.1],
+        [0.78, "#fb923c", 0.14],
+        [0.55, "#fde047", 0.16],
+      ],
+      lightMul,
+      floorY,
+    );
+    drawPixelGlow(
+      place,
+      floorY,
+      0.8 * m.bodyW,
+      4 * c,
+      c,
+      [
+        [1, "#f97316", 0.12],
+        [0.7, "#fb923c", 0.16],
+      ],
+      lightMul,
+      floorY,
+    );
   }
   for (let i = 0; i < GOLEM_BOULDER_SPECS.length; i++) {
     const spec = GOLEM_BOULDER_SPECS[i];
@@ -328,44 +387,44 @@ export function drawDragonJet(m: BossMetrics, place: number, floorY: number, ela
   const c = cellPx();
   const fade = elapsed >= 3850 ? 1 - clamp01((elapsed - 3850) / 150) : 1;
   if (fade <= 0) return;
-  const cutX = place - 0.5 * m.bodyW;
-  const floorX = place - 0.85 * m.bodyW;
+  const F = Math.round(place - 0.85 * m.bodyW);
+  const joinX = place - 0.51 * m.bodyW;
+  const endX = Math.round(place - 0.47 * m.bodyW);
   if (elapsed < 3850) {
-    const span = cutX - floorX;
-    const steps = Math.max(1, Math.round(span / c));
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const x = Math.round(cutX + (floorX - cutX) * t);
-      const top = Math.round(floorY - 0.55 * m.bodyH + (floorY - 10 * c - (floorY - 0.55 * m.bodyH)) * t);
-      const bottom = Math.round(floorY - 0.22 * m.bodyH + (floorY - (floorY - 0.22 * m.bodyH)) * t);
+    for (let i = 0; F + i * c < endX; i++) {
+      const x0 = F + i * c;
+      const x1 = Math.min(endX, x0 + c);
+      const w = x1 - x0;
+      const xm = (x0 + x1) / 2;
+      const u = joinX > F ? clamp01((xm - F) / (joinX - F)) : 1;
+      const top = Math.round(floorY - 10 * c + (floorY - 0.5 * m.bodyH - (floorY - 10 * c)) * u);
+      const bottom = Math.round(floorY + (floorY - 0.2 * m.bodyH - floorY) * u);
       if (bottom <= top) continue;
-      const left = Math.round(x - c / 2);
-      fillSquare(left, top, c, bottom - top, "#bae6fd", fade);
-      const midTop = Math.round(top + (bottom - top) * 0.25);
-      const midBot = Math.round(top + (bottom - top) * 0.75);
-      if (midBot > midTop) fillSquare(left, midTop, c, midBot - midTop, "#ffffff", fade);
-      if (frac(i + Math.floor(elapsed / 60), 63) > 0.5) {
-        fillSquare(left, top - c, c, c, "#38bdf8", fade);
-        if (bottom + c <= floorY) fillSquare(left, bottom, c, c, "#38bdf8", fade);
+      fillSquare(x0, top, w, bottom - top, "#bae6fd", fade);
+      const midTop = Math.round(top + (bottom - top) * (0.25 - 0.05 * u));
+      const midBot = Math.round(top + (bottom - top) * (0.75 + 0.2 * u));
+      if (midBot > midTop) fillSquare(x0, midTop, w, midBot - midTop, "#ffffff", fade);
+      if (x1 <= joinX - 4 * c && frac(i + Math.floor(elapsed / 60), 63) > 0.5) {
+        fillSquare(x0, top - c, w, c, "#38bdf8", fade);
+        if (bottom + c <= floorY) fillSquare(x0, bottom, w, c, "#38bdf8", fade);
       }
     }
   }
   const frontP = clamp01((elapsed - 3250) / 450);
-  const frontX = floorX * (1 - frontP);
-  if (floorX > 0 && frontX < floorX) {
-    const n = Math.max(1, Math.min(120, Math.ceil(floorX / (2 * c))));
-    const colW = floorX / n;
-    const frontIdx = Math.floor(frontX / colW);
+  const frontX = F * (1 - frontP);
+  if (F > 0 && frontX < F) {
+    const n = Math.max(1, Math.min(120, Math.ceil(F / (2 * c))));
+    const frontIdx = Math.floor((frontX * n) / F);
     for (let i = 0; i < n; i++) {
-      const x0 = Math.round(i * colW);
-      const x1 = Math.round((i + 1) * colW);
+      const x0 = Math.round((i * F) / n);
+      const x1 = Math.round(((i + 1) * F) / n);
       if (x1 <= frontX) continue;
       const dist = i - frontIdx;
       const cut = dist === 0 ? 6 * c : dist === 1 ? 4 * c : dist === 2 ? 2 * c : 0;
-      const xc = i * colW + colW / 2;
-      const baseH = Math.round(4 * c + 6 * c * (xc / Math.max(1, floorX)));
+      const xc = ((i + 0.5) * F) / n;
+      const baseH = Math.round(4 * c + 6 * c * (xc / Math.max(1, F)));
       const h = Math.max(2 * c, baseH - cut);
-      const drawX = Math.round(Math.max(x0, frontX));
+      const drawX = Math.max(x0, Math.round(frontX));
       const w = x1 - drawX;
       if (w <= 0) continue;
       fillSquare(drawX, floorY - h, w, h, "#bae6fd", fade);

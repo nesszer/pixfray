@@ -6,7 +6,6 @@ import { placeMeet } from "./overlay-duels.ts";
 import { keepOnStage, roomGap, walkStep } from "./crowd.ts";
 import { isFighterFrozen, stepBossKnockback } from "./overlay-boss-entrance.ts";
 
-export const LABEL_ROW = 18; // nameplate line height
 type Zone = { x: number; gap: number; label: number };
 /** What a whole frame shares: the running duels' ground, everyone on stage, and the duelists by user id. */
 type Floor = { zones: Zone[]; everyone: Player[]; byId: Map<string, Player> };

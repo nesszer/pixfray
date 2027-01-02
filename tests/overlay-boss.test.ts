@@ -9,7 +9,8 @@ import type { BossShow } from "../src/served/parse.ts";
 const g = globalThis as unknown as Record<string, unknown>;
 g.location ??= { search: "?arena=1&channel=test" };
 g.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
-const drawnFills: { color: string; x: number; y: number; w: number; h: number }[] = [];
+const drawnFills: { color: string; x: number; y: number; w: number; h: number; alpha: number }[] = [];
+const alphaStack: number[] = [];
 const stageDraw = {
   canvas: { width: 1920, height: 1080, style: {} },
   fillStyle: "",
@@ -19,15 +20,20 @@ const stageDraw = {
   textBaseline: "alphabetic",
   lineJoin: "round",
   imageSmoothingEnabled: false,
-  save() {},
-  restore() {},
+  save() {
+    alphaStack.push(this.globalAlpha);
+  },
+  restore() {
+    const prev = alphaStack.pop();
+    if (prev !== undefined) this.globalAlpha = prev;
+  },
   translate() {},
   scale() {},
   rotate() {},
   setTransform() {},
   clearRect() {},
   fillRect(x: number, y: number, w: number, h: number) {
-    drawnFills.push({ color: this.fillStyle, x, y, w, h });
+    drawnFills.push({ color: this.fillStyle, x, y, w, h, alpha: this.globalAlpha });
   },
   strokeRect() {},
   drawImage() {},
@@ -69,6 +75,7 @@ const entrance = await import("../src/served/overlay-boss-entrance.ts");
 const { createArenaClient } = await import("../src/served/arena-client.ts");
 const spritesMod = await import("../src/served/overlay-sprites.ts");
 const bossProps = await import("../src/served/overlay-boss-props.ts");
+const bossPropsExtra = await import("../src/served/overlay-boss-props-extra.ts");
 const { acceptBoss, clearBoss, bossShowing, bossDebug, drawBossBack, bossScale, bossPlaceX, BOSS_CAPS, step } = bossMod;
 stage.setArenaSettled(true);
 
@@ -1044,7 +1051,7 @@ test("all five golem boulders carry glow colors at 2550", () => {
     for (let i = 0; i < row.length; i++) if (row[i] === "Y" && row[i - 1] !== "Y") runs++;
     return sum + runs;
   }, 0);
-  const glowFills = drawnFills.filter((f) => f.color === glowColor);
+  const glowFills = drawnFills.filter((f) => f.color === glowColor && f.alpha === 1);
   assert.equal(glowFills.length, 5 * yRunsPerGrid, "every boulder glows through its cracks at 2550");
   resetBossTest();
 });
@@ -1133,6 +1140,86 @@ test("bronze shock wave has no wide bar on the floor at 3600 ms", () => {
   assert.ok(band.length > 0, "shock crest and trail squares are drawn at 3600 ms");
   const widest = Math.max(...band.map((f) => f.w));
   assert.ok(widest <= 4 * c, `widest shock rectangle ${widest} must not exceed 4c (${4 * c})`);
+  resetBossTest();
+});
+
+test("bronze shock wave is hopping pixel sparks that pour out clear of the hammer", () => {
+  resetBossTest();
+  stage.resize();
+  const c = bossProps.cellPx();
+  const scale = bossMod.bossScale(46, stage.size, stage.height);
+  const bodyW = 126 * scale;
+  const place = bossPlaceX(126, scale, stage.width);
+  const floorY = stage.height - stage.FLOOR;
+  const originX = place - 0.7 * bodyW;
+  const m = {
+    h0: 46,
+    rawW: 126,
+    cellW: 126,
+    cellH: 46,
+    centerX: 63,
+    bottomY: 46,
+    scale,
+    bodyW,
+    bodyH: 46 * scale,
+    top: floorY - 46 * scale,
+  };
+  for (const elapsed of [3260, 3300, 3400, 3500, 3600, 3700]) {
+    drawnFills.length = 0;
+    bossPropsExtra.drawBronzeShock(m, place, floorY, elapsed);
+    const fills = [...drawnFills];
+    assert.ok(fills.length > 0, `shock sparks drawn at ${elapsed} ms`);
+    assert.ok(fills.length <= 60, `at most 60 fills at ${elapsed} ms: ${fills.length}`);
+    for (const f of fills) {
+      assert.ok(f.w <= 3 * c && f.h <= 3 * c, `fill ${f.w}x${f.h} at ${elapsed} ms is at most 3c`);
+      assert.ok(f.w > 0 && f.h > 0, "fill has area");
+    }
+    const p = (elapsed - 3230) / 500;
+    const sides = [
+      { dir: -1, fills: fills.filter((f) => f.x + f.w / 2 < originX) },
+      { dir: 1, fills: fills.filter((f) => f.x + f.w / 2 > originX) },
+    ];
+    for (const side of sides) {
+      for (let i = 0; i < side.fills.length; i++) {
+        for (let k = i + 1; k < side.fills.length; k++) {
+          const a = side.fills[i];
+          const b = side.fills[k];
+          if (!a || !b) continue;
+          const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+          assert.ok(!overlap, `fills overlap at ${elapsed} ms: ${JSON.stringify([a, b])}`);
+        }
+      }
+      const groundCut = floorY - (18 - 8 * p) * c;
+      const ground = side.fills.filter((f) => f.y + f.h > groundCut).sort((a, b) => a.x - b.x);
+      for (let i = 1; i < ground.length; i++) {
+        const prev = ground[i - 1];
+        const cur = ground[i];
+        if (!prev || !cur) continue;
+        assert.ok(
+          cur.x - (prev.x + prev.w) >= c,
+          `ground sparks at ${elapsed} ms have at least 1c gap: ${cur.x - (prev.x + prev.w)}`,
+        );
+      }
+      if (ground.length > 0) {
+        const frontmost =
+          side.dir < 0
+            ? ground.reduce((a, b) => (b.x < a.x ? b : a))
+            : ground.reduce((a, b) => (b.x + b.w > a.x + a.w ? b : a));
+        assert.equal(frontmost.color, "#ffffff", `white is nearest the front at ${elapsed} ms`);
+      }
+    }
+    if (elapsed === 3400) {
+      assert.ok((sides[0]?.fills.length ?? 0) > 0, "left side has sparks at 3400 ms");
+      assert.ok((sides[1]?.fills.length ?? 0) > 0, "right side has sparks at 3400 ms");
+    }
+  }
+  drawnFills.length = 0;
+  bossPropsExtra.drawBronzeShock(m, place, floorY, 3230);
+  assert.equal(drawnFills.length, 0, "nothing draws at 3230 ms");
+  stage.switches.overlayFx = false;
+  drawnFills.length = 0;
+  bossPropsExtra.drawBronzeShock(m, place, floorY, 3400);
+  assert.equal(drawnFills.length, 0, "nothing draws with fx off");
   resetBossTest();
 });
 
@@ -1235,5 +1322,233 @@ test("dragon floor jet has no gap between its rectangles at 3750 ms", () => {
     if (f.x > reach) assert.ok(f.x - reach <= 1, `floor jet gap ${f.x - reach} at x ${reach}`);
     reach = Math.max(reach, f.x + f.w);
   }
+  resetBossTest();
+});
+
+test("golem hush glow is a stepped round light at 2500 ms, and fx off draws none", () => {
+  resetBossTest();
+  stage.resize();
+  const c = bossProps.cellPx();
+  const scale = bossMod.bossScale(99, stage.size, stage.height);
+  const place = bossPlaceX(126, scale, stage.width);
+  const floorY = stage.height - stage.FLOOR;
+  const m = {
+    h0: 99,
+    rawW: 126,
+    cellW: 126,
+    cellH: 99,
+    centerX: 63,
+    bottomY: 99,
+    scale,
+    bodyW: 126 * scale,
+    bodyH: 99 * scale,
+    top: floorY - 99 * scale,
+  };
+  const warm = new Set(["#f97316", "#fb923c", "#fde047"]);
+  drawnFills.length = 0;
+  bossProps.drawGolemProps(m, place, floorY, 2500);
+  const glow = drawnFills.filter((f) => warm.has(f.color) && f.alpha < 1);
+  assert.ok(glow.length > 0, "golem glow draws at 2500 ms");
+  for (const f of glow) {
+    assert.ok(f.h <= 2 * c, `glow fill height ${f.h} must be at most 2c (${2 * c})`);
+    assert.ok(f.y + f.h <= floorY + 0.01, "glow is cut at floorY");
+  }
+  const groups = new Map<string, typeof glow>();
+  for (const f of glow) {
+    const key = `${f.color}@${f.alpha.toFixed(3)}`;
+    const list = groups.get(key) ?? [];
+    list.push(f);
+    groups.set(key, list);
+  }
+  assert.ok(groups.size >= 4, `heap and floor rings are separate, got ${groups.size}`);
+  let overallTop: (typeof glow)[number] | undefined;
+  let widestAll = 0;
+  for (const rows of groups.values()) {
+    const sorted = [...rows].sort((a, b) => a.y - b.y);
+    let widestIdx = 0;
+    for (let i = 0; i < sorted.length; i++) {
+      const r = sorted[i];
+      if (r && r.w > (sorted[widestIdx]?.w ?? 0)) widestIdx = i;
+    }
+    for (let i = widestIdx; i > 0; i--) {
+      const lower = sorted[i];
+      const upper = sorted[i - 1];
+      if (!lower || !upper) continue;
+      assert.ok(upper.w <= lower.w + 0.01, "glow rows never widen going up from the widest row");
+    }
+    const widest = sorted[widestIdx];
+    if (widest) widestAll = Math.max(widestAll, widest.w);
+    const top = sorted[0];
+    if (top && (!overallTop || top.y < overallTop.y)) overallTop = top;
+  }
+  assert.ok(overallTop, "golem glow has a top row");
+  assert.ok(overallTop.w <= 0.5 * widestAll + 0.01, `top row ${overallTop.w} must be at most half widest ${widestAll}`);
+  stage.switches.overlayFx = false;
+  drawnFills.length = 0;
+  bossProps.drawGolemProps(m, place, floorY, 2500);
+  assert.equal(drawnFills.filter((f) => warm.has(f.color)).length, 0, "no glow with fx off");
+  resetBossTest();
+});
+
+test("bronze footsteps are a stepped quarter-round glow cut at the floor at 1000 and 1750 ms", () => {
+  resetBossTest();
+  stage.resize();
+  const c = bossProps.cellPx();
+  const floorY = stage.height - stage.FLOOR;
+  for (const t of [1000, 1750]) {
+    drawnFills.length = 0;
+    bossPropsExtra.drawBronzeHeat(floorY, t);
+    const rows = [...drawnFills];
+    assert.ok(rows.length > 0, `bronze footsteps draw at ${t} ms`);
+    const byRing = new Map<string, typeof rows>();
+    for (const f of rows) {
+      const list = byRing.get(f.color) ?? [];
+      list.push(f);
+      byRing.set(f.color, list);
+    }
+    assert.equal(byRing.size, 3, `three rings at ${t} ms`);
+    for (const ring of byRing.values()) {
+      const up = [...ring].sort((a, b) => b.y - a.y);
+      let runX: number | undefined;
+      let runLen = 0;
+      for (let i = 0; i < up.length; i++) {
+        const r = up[i];
+        if (!r) continue;
+        assert.ok(r.h <= 2 * c + 0.01, "bronze row height is at most 2c");
+        assert.ok(r.y + r.h <= floorY + 0.01, "bronze light is cut at floorY");
+        const prev = up[i - 1];
+        if (prev) assert.ok(r.x >= prev.x - 0.01, "left edge moves right or stays going up");
+        if (runX !== undefined && Math.abs(r.x - runX) < 0.01) runLen++;
+        else {
+          runX = r.x;
+          runLen = 1;
+        }
+        assert.ok(runLen <= 3, `left edge stays in one place for ${runLen} rows at ${t} ms`);
+      }
+    }
+  }
+  stage.switches.overlayFx = false;
+  drawnFills.length = 0;
+  bossPropsExtra.drawBronzeHeat(floorY, 1000);
+  assert.equal(drawnFills.length, 0, "no bronze footsteps with fx off");
+  resetBossTest();
+});
+
+test("oni lantern glow is stepped rows growing from 7n at 330 ms to 9n at 400 ms", () => {
+  resetBossTest();
+  stage.resize();
+  const c = bossProps.cellPx();
+  const n = Math.round(1.5 * c);
+  const glowCell = 2 * n;
+  const scale = bossMod.bossScale(83, stage.size, stage.height);
+  const place = bossPlaceX(128, scale, stage.width);
+  const floorY = stage.height - stage.FLOOR;
+  const m = {
+    h0: 83,
+    rawW: 128,
+    cellW: 128,
+    cellH: 83,
+    centerX: 64,
+    bottomY: 83,
+    scale,
+    bodyW: 128 * scale,
+    bodyH: 83 * scale,
+    top: floorY - 83 * scale,
+  };
+  const amberAt = (t: number) => {
+    drawnFills.length = 0;
+    bossPropsExtra.drawOniProps(m, place, floorY, t);
+    return drawnFills.filter((f) => f.color === "#f59e0b");
+  };
+  const rows330 = amberAt(330);
+  const rows400 = amberAt(400);
+  assert.ok(rows330.length > 0 && rows400.length > 0, "lantern glow draws at 330 and 400 ms");
+  for (const r of [...rows330, ...rows400]) {
+    assert.ok(Math.abs(r.h - glowCell) <= 0.01, `lantern glow row height ${r.h} must be 2n=${glowCell}`);
+  }
+  const maxHalf = (rows: typeof rows330) => Math.max(...rows.map((r) => r.w / 2));
+  const h330 = maxHalf(rows330);
+  const h400 = maxHalf(rows400);
+  assert.ok(h330 >= 7 * n - n - 0.5 && h330 <= 7 * n + n + 0.5, `lantern radius at 330 ms is about 7n=${7 * n}`);
+  assert.ok(h400 >= 9 * n - n - 0.5 && h400 <= 9 * n + n + 0.5, `lantern radius at 400 ms is about 9n=${9 * n}`);
+  assert.ok(h400 > h330, "lantern glow grows after the first 60 ms");
+  assert.ok(rows400.length > rows330.length, "lantern glow adds rows as its radius grows");
+  resetBossTest();
+});
+
+test("dragon breath is one continuous jet from mouth to floor with a level joint at the sprite", () => {
+  resetBossTest();
+  stage.resize();
+  const c = bossProps.cellPx();
+  const scale = bossMod.bossScale(88, stage.size, stage.height);
+  const place = bossPlaceX(88, scale, stage.width);
+  const floorY = stage.height - stage.FLOOR;
+  const m = {
+    h0: 88,
+    rawW: 88,
+    cellW: 88,
+    cellH: 88,
+    centerX: 44,
+    bottomY: 88,
+    scale,
+    bodyW: 88 * scale,
+    bodyH: 88 * scale,
+    top: floorY - 88 * scale,
+  };
+  const F = Math.round(place - 0.85 * m.bodyW);
+  const joinX = place - 0.51 * m.bodyW;
+  const endX = Math.round(place - 0.47 * m.bodyW);
+  const jointTop = floorY - 0.5 * m.bodyH;
+  const jointBottom = floorY - 0.2 * m.bodyH;
+  for (const t of [3300, 3500, 3750, 3840]) {
+    drawnFills.length = 0;
+    bossProps.drawDragonJet(m, place, floorY, t);
+    const jet = drawnFills.filter((f) => f.color === "#bae6fd" || f.color === "#ffffff" || f.color === "#38bdf8");
+    assert.ok(jet.length > 4, `dragon jet draws at ${t} ms`);
+    const pale = drawnFills.filter((f) => f.color === "#bae6fd").sort((a, b) => a.x - b.x);
+    assert.ok(pale.length > 4, `pale body columns drawn at ${t} ms`);
+    const first = pale[0];
+    assert.ok(first, `pale body has a first column at ${t} ms`);
+    let reach = first.x;
+    for (const f of pale) {
+      assert.ok(f.w > 0, `column width is positive at ${t} ms`);
+      assert.ok(Math.abs(f.x - reach) < 0.01, `gap or overlap ${f.x - reach} at x ${reach} at ${t} ms`);
+      reach = f.x + f.w;
+    }
+    assert.ok(Math.abs(reach - endX) <= 0.01, `jet reaches the tuck edge at ${t} ms`);
+    const slanted = pale.filter((f) => f.x >= F);
+    assert.ok(slanted.length > 1, `slanted columns drawn at ${t} ms`);
+    for (let i = 1; i < slanted.length; i++) {
+      const prev = slanted[i - 1];
+      const cur = slanted[i];
+      assert.ok(prev && cur, "neighbouring slanted columns exist");
+      assert.ok(Math.abs(cur.y - prev.y) <= 2 * c, `slanted top step ${cur.y - prev.y} at ${t} ms`);
+      assert.ok(Math.abs(cur.y + cur.h - (prev.y + prev.h)) <= 2 * c, `slanted bottom step at ${t} ms`);
+    }
+    const edgeX = place - 0.5 * m.bodyW;
+    const atEdge = pale.find((f) => f.x <= edgeX && f.x + f.w > edgeX);
+    assert.ok(atEdge, `a pale column sits at the sprite's left edge at ${t} ms`);
+    assert.ok(Math.abs(atEdge.y - jointTop) <= 2, `joint top ${atEdge.y} vs ${jointTop} at ${t} ms`);
+    assert.ok(
+      Math.abs(atEdge.y + atEdge.h - jointBottom) <= 2,
+      `joint bottom ${atEdge.y + atEdge.h} vs ${jointBottom} at ${t} ms`,
+    );
+    for (const f of jet) {
+      if (f.x + f.w > joinX - 4 * c) {
+        assert.ok(f.y >= jointTop - 1, `jet fill at y ${f.y} sticks above the joint at ${t} ms`);
+      }
+    }
+  }
+  drawnFills.length = 0;
+  bossProps.drawDragonJet(m, place, floorY, 3900);
+  const fading = drawnFills.filter((f) => f.color === "#bae6fd");
+  assert.ok(fading.length > 0, "floor part still fades at 3900 ms");
+  for (const f of fading) {
+    assert.ok(Math.abs(f.y + f.h - floorY) < 0.01, "slanted part stops after 3850 ms");
+    assert.ok(f.alpha > 0 && f.alpha < 1, "floor part fades after 3850 ms");
+  }
+  drawnFills.length = 0;
+  bossProps.drawDragonJet(m, place, floorY, 4000);
+  assert.equal(drawnFills.length, 0, "dragon jet is gone at 4000 ms");
   resetBossTest();
 });

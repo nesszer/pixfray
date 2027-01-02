@@ -14,6 +14,7 @@ import {
   ROOT_COLORS,
   ROOT_ROWS,
   cellPx,
+  drawPixelGlow,
   fillSquare,
   scaleK,
 } from "./overlay-boss-props.ts";
@@ -197,16 +198,20 @@ export function drawOniProps(m: BossMetrics, place: number, floorY: number, elap
     const x = l.atPlace ? place : width * l.xFrac;
     const underside = l.atPlace ? m.top - 20 * k : floorY - 200 * k;
     const midY = underside - 5 * n;
-    ctx.save();
-    ctx.fillStyle = "#f59e0b";
-    const baseAlpha = ctx.globalAlpha;
-    ctx.globalAlpha = baseAlpha * 0.12;
-    if (step >= 2) {
-      ctx.fillRect(Math.round(x - 9 * n), Math.round(midY - 4 * n), 18 * n, 8 * n);
-      ctx.fillRect(Math.round(x - 4 * n), Math.round(midY - 9 * n), 8 * n, 18 * n);
-    }
-    ctx.fillRect(Math.round(x - 7 * n), Math.round(midY - 7 * n), 14 * n, 14 * n);
-    ctx.restore();
+    const r = step >= 2 ? 9 * n : 7 * n;
+    drawPixelGlow(
+      x,
+      midY,
+      r,
+      r,
+      2 * n,
+      [
+        [1, "#f59e0b", 0.12],
+        [0.8, "#f59e0b", 0.12],
+        [0.55, "#f59e0b", 0.12],
+      ],
+      1,
+    );
     if (step >= 2) {
       drawGrid(ctx, LANTERN_ROWS, LANTERN_COLORS, Math.round(x - 3.5 * n), Math.round(underside - 10 * n), n);
     } else {
@@ -409,53 +414,85 @@ export function drawBronzeHeat(floorY: number, elapsed: number) {
   if (!switches.overlayFx || elapsed >= 2150) return;
   const c = cellPx();
   const times = [200, 750, 1250, 1700, 2100];
-  const shapes: readonly [number, number][] = [
-    [40, 6],
-    [26, 14],
-    [12, 22],
-  ];
   for (const time of times) {
     const age = elapsed - time;
     if (age < 0 || age >= 400) continue;
-    const alpha = 0.2 * (1 - age / 400);
-    for (const [wMul, hMul] of shapes) {
-      const w = wMul * c;
-      const h = hMul * c;
-      fillSquare(width - w, floorY - h, w, h, "#f97316", alpha);
-    }
+    drawPixelGlow(
+      width,
+      floorY + 8 * c,
+      44 * c,
+      30 * c,
+      2 * c,
+      [
+        [1, "#f97316", 0.1],
+        [0.7, "#fb923c", 0.16],
+        [0.42, "#fde047", 0.18],
+      ],
+      1 - age / 400,
+      floorY,
+    );
   }
 }
+const BRONZE_SHOCK_GROUND: readonly { color: string; slot: number; size: number }[] = Array.from(
+  { length: 24 },
+  (_, j) => {
+    if (j <= 5) return { color: "#ffffff", slot: 4, size: j % 2 === 0 ? 3 : 2 };
+    if (j <= 12) return { color: "#fde047", slot: 4, size: [3, 2, 1][(j - 6) % 3] ?? 1 };
+    if (j <= 18) return { color: "#f97316", slot: 5, size: [2, 3, 1][(j - 13) % 3] ?? 1 };
+    return { color: "#b45309", slot: 6, size: (j - 19) % 2 === 0 ? 1 : 2 };
+  },
+);
+const BRONZE_SHOCK_SLOT_OFFSETS: readonly number[] = (() => {
+  const offsets: number[] = [];
+  let at = 0;
+  for (const g of BRONZE_SHOCK_GROUND) {
+    offsets.push(at);
+    at += g.slot;
+  }
+  return offsets;
+})();
 export function drawBronzeShock(m: BossMetrics, place: number, floorY: number, elapsed: number) {
   if (!switches.overlayFx || elapsed < 3230 || elapsed >= 3730) return;
   const c = cellPx();
-  const k = scaleK();
   const originX = place - 0.7 * m.bodyW;
   const p = clamp01((elapsed - 3230) / 500);
-  const tick = Math.floor(elapsed / 60);
-  const H = 14 - 8 * p;
   const sides = [
     { dir: -1, front: originX * (1 - p), full: originX },
     { dir: 1, front: originX + (width - originX) * p, full: width - originX },
   ];
   for (const side of sides) {
     if (side.full <= 0) continue;
-    for (let j = 0; j < 10; j++) {
-      const x = side.dir < 0 ? side.front + j * 2 * c : side.front - (j + 1) * 2 * c;
-      if (side.dir < 0 ? x >= originX : x + 2 * c <= originX) continue;
-      const shape = 0.65 + 0.35 * frac(j * 3 + tick, 108);
-      const h = Math.max(2, Math.round(H * (1 - j / 12) * shape)) * c;
-      fillSquare(x, floorY - h, 2 * c, h, "#f97316");
-      fillSquare(x, floorY - h - c, 2 * c, c, "#fde047");
+    const frontSnap = Math.round(side.front / c) * c;
+    for (let j = 0; j < 24; j++) {
+      const g = BRONZE_SHOCK_GROUND[j];
+      const slotOff = BRONZE_SHOCK_SLOT_OFFSETS[j];
+      if (!g || slotOff === undefined) continue;
+      if (j >= 2 && p > 0.4 + 2 * frac(j, 114)) continue;
+      const sz = Math.max(1, g.size - (p > 0.8 ? 1 : 0)) * c;
+      const x = side.dir < 0 ? frontSnap + slotOff * c : frontSnap - slotOff * c - sz;
+      if (side.dir < 0 ? x + sz > originX : x < originX) continue;
+      const lift =
+        Math.round(
+          (16 - (12 * j) / 23) *
+            (0.5 + 0.5 * frac(j, 110)) *
+            (1 - 0.5 * p) *
+            Math.abs(Math.sin(Math.PI * (elapsed / (160 + 120 * frac(j, 111)) + frac(j, 112)))),
+        ) * c;
+      let alpha = j <= 12 ? 1 : j <= 18 ? 0.9 : 0.75 - ((j - 19) / 4) * 0.35;
+      if (p > 0.8) alpha *= (1 - p) / 0.2;
+      fillSquare(x, floorY - lift - sz, sz, sz, g.color, alpha);
     }
-    for (let j = 0; j < 9; j++) {
-      const size = j < 3 ? 3 * c : j < 6 ? 2 * c : c;
-      const dist = 20 * c + j * 28 * k + frac(j, 109) * 16 * k;
-      const x = side.dir < 0 ? side.front + dist : side.front - dist - size;
-      if (side.dir < 0 ? x > originX : x < originX) continue;
-      if (side.dir < 0 ? x < side.front : x > side.front) continue;
-      const raise = Math.floor(frac(j + tick, 107) * 7) * c;
-      const color = j % 2 === 0 ? "#fb923c" : "#fde047";
-      fillSquare(x, floorY - raise - size, size, size, color, 1 - j / 9);
+    for (let j = 0; j < 6; j++) {
+      const g = BRONZE_SHOCK_GROUND[j];
+      const slotOff = BRONZE_SHOCK_SLOT_OFFSETS[j];
+      if (!g || slotOff === undefined) continue;
+      const sz = (p > 0.8 ? 1 : 2) * c;
+      const x = side.dir < 0 ? frontSnap + slotOff * c : frontSnap - slotOff * c - sz;
+      if (side.dir < 0 ? x + sz > originX : x < originX) continue;
+      const bottom = floorY - Math.round((20 + 8 * frac(j, 113)) * (1 - 0.4 * p)) * c;
+      let alpha = 1;
+      if (p > 0.8) alpha *= (1 - p) / 0.2;
+      fillSquare(x, bottom - sz, sz, sz, j % 2 === 0 ? "#ffffff" : "#fde047", alpha);
     }
   }
 }

@@ -17,6 +17,7 @@
     "tests/crown-overlay.test.ts",
     "tests/overlay.test.ts",
     "tests/overlay-boss.test.ts",
+    "tests/overlay-labels.test.ts",
     "tests/overlay-welcome.test.ts",
     "tests/overlay-entry-channel.test.ts",
     "tests/overlay-revision.test.ts",

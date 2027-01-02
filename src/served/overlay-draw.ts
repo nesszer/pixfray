@@ -14,7 +14,7 @@ import type { PetSpotLayout } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
 import { startBeanDuel } from "./overlay-demo.ts";
-import { CHAMPION_NAME, CHAMPION_TITLE, clampLabelX, crownTopY, drawCrown } from "./crown.ts";
+import { CHAMPION_NAME, CHAMPION_TITLE, crownTopY, drawCrown } from "./crown.ts";
 import type { ArenaDuel } from "./parse.ts";
 import { readableColor, truncateText } from "./text.ts";
 import {
@@ -40,6 +40,7 @@ import { frameFor, petArt, sprites } from "./overlay-sprites.ts";
 import {
   drawBanners,
   drawEffects,
+  drawFloatTexts,
   drawImpacts,
   drawParticles,
   effectCount,
@@ -48,35 +49,26 @@ import {
   pushZoom,
   shakeOffset,
 } from "./overlay-fx.ts";
+import type { FloatItem } from "./overlay-fx.ts";
+import { fighterClearY, healthTop, NAME_FONT, overlaps, placeLabels, TITLE_FONT } from "./overlay-labels.ts";
+import type { Box, LabelItem } from "./overlay-labels.ts";
 import { barRoom, barWidthOf, duelQueues, liveAnnouncements } from "./overlay-duels.ts";
-import { duelZones, LABEL_ROW, moveFighter } from "./overlay-move.ts";
+import { duelZones, moveFighter } from "./overlay-move.ts";
 import { FROST_FILTER, frozenFighterState, isFighterFrozen } from "./overlay-boss-entrance.ts";
 import { updateStatus } from "./overlay-sync.ts";
 import { floorGap, separate, stillWalking } from "./crowd.ts";
 
-type Box = { lo: number; hi: number; top: number; bottom: number };
-type Label = {
-  text: string;
-  color: string;
-  x: number;
-  y: number;
-  w: number;
-  rank: number;
-  title: string;
-  titleColor: string;
-};
+type Label = LabelItem & { w: number };
 type Bubble = { text: string; x: number; top: number; w: number; until: number };
 
-const TITLE_ROW = 15,
-  BUBBLE_H = 25,
+const BUBBLE_H = 25,
   IDLE_CHECK_MS = 250; // how often a stopped loop looks for anything that should start it again
 // Big enough for a PC stream with chat open (12 px drew at about 7 there) and for a phone: Tahoma's tall
 // letters (on Windows and macOS), a light shade of the chat color (NAME_CONTRAST) and a solid black outline.
-const NAME_FONT = "bold 16px Tahoma, system-ui, sans-serif",
-  TITLE_FONT = "bold 13px Tahoma, system-ui, sans-serif",
-  NAME_CONTRAST = 13,
+const NAME_CONTRAST = 13,
   SMALL_FONT = "bold 14px system-ui, sans-serif",
   ANNOUNCE_FONT = "700 24px system-ui, sans-serif";
+let nextTagOrder = 1; // the next tag order number handed to a newly drawn name tag
 const reducedMotion = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
 let trail = createTrail(); // walking trails, in screen space
 let lastFrame = performance.now(),
@@ -100,12 +92,6 @@ function drawFallback(p: Player, x: number, y: number, time: number) {
   ctx.fillRect(x + p.direction * 3 - 5, y - 42, 3, 4);
   ctx.fillRect(x + p.direction * 3 + 2, y - 42, 3, 4);
 }
-// The health bar's top. A pet on the head or above lifts the bar clear of it, but never so far that the numbers over the
-// bar leave the picture; with no such pet the bar stays exactly where it was.
-const healthTop = (y: number, s: number, lift: number) => {
-  const rest = y - s - 20;
-  return lift > 0 ? Math.max(Math.min(22, rest), rest - lift) : rest;
-};
 function drawHealthBar(
   x: number,
   y: number,
@@ -175,53 +161,56 @@ export const nameColor = (color: string) => {
   }
   return out;
 };
-const overlaps = (a: Box, b: Box) => a.lo < b.hi && a.hi > b.lo && a.top < b.bottom && a.bottom > b.top;
-// Nameplates and bubbles are laid out after every fighter has moved, so none overlap or leave the screen. Nameplates:
-// duelists first, then the most recent chatters; one that would cover a placed nameplate goes a row lower, without its
-// title, and is skipped this frame when that row is taken too.
-// Bubbles: the oldest keeps its spot, newer ones stack up to three high above it, clear of duel health bars.
-function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]) {
+// Nameplates and bubbles are laid out after every fighter has moved, so none overlap or leave the screen.
+// Name tags go through placeLabels (two rows, sideways nudge, stable order); all black outlines are drawn first and
+// then every coloured letter, so no outline covers another name. Bubbles: the oldest keeps its spot, newer ones
+// stack up to three high above it, clear of duel health bars. Returns the boxes of the placed bubbles.
+export function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]): Box[] {
+  const result = placeLabels({
+    items: labels,
+    width,
+    size,
+    floorY: height - FLOOR,
+    measure: (font, text) => textWidth(ctx, font, text),
+    nextTagOrder,
+  });
+  nextTagOrder = result.nextTagOrder;
+  for (const l of labels) {
+    const p = players.get(l.id);
+    if (!p) continue;
+    p.tagOrder = result.tagOrder[l.id] ?? 0;
+    p.tagLower = result.tagLower[l.id] ?? false;
+  }
   ctx.save();
   ctx.textAlign = "center";
-  setFont(ctx, NAME_FONT);
-  ctx.lineWidth = 4;
   ctx.lineJoin = "round"; // no spikes off a W or an M
+  ctx.lineWidth = 4;
   ctx.strokeStyle = "#000";
-  const placed: Box[] = [];
-  for (const l of labels.sort((a, b) => b.rank - a.rank)) {
-    const tw = l.title ? textWidth(ctx, TITLE_FONT, l.title) : 0;
-    let x = clampLabelX(l.x, Math.max(l.w, tw), width); // steps with the body
-    const row = (w: number, y: number, h: number) => ({
-      lo: x - w / 2 - 4,
-      hi: x + w / 2 + 4,
-      top: y - h + 2,
-      bottom: y + 2,
-    });
-    const free = (list: Box[]) => !list.some((box) => placed.some((o) => overlaps(box, o)));
-    let boxes = [row(l.w, l.y, LABEL_ROW)];
-    if (l.title) boxes.push(row(tw, l.y + TITLE_ROW, TITLE_ROW));
-    if (!free(boxes)) {
-      l.y += LABEL_ROW;
-      l.title = "";
-      x = clampLabelX(l.x, l.w, width);
-      boxes = [row(l.w, l.y, LABEL_ROW)];
-      if (!free(boxes)) continue;
-    }
-    placed.push(...boxes);
-    ctx.fillStyle = l.color;
+  for (const pl of result.placed) {
     setFont(ctx, NAME_FONT);
-    outlined(l.text, x, l.y);
-    if (l.title) {
-      setFont(ctx, TITLE_FONT);
-      ctx.lineWidth = 4;
-      ctx.fillStyle = l.titleColor;
-      outlined(l.title, x, l.y + TITLE_ROW);
-      setFont(ctx, NAME_FONT);
-      ctx.lineWidth = 4;
-    }
+    ctx.lineWidth = 4;
+    ctx.strokeText(pl.text, pl.x, pl.y);
+  }
+  for (const pl of result.placed) {
+    if (!pl.titleShown) continue;
+    setFont(ctx, TITLE_FONT);
+    ctx.lineWidth = 4;
+    ctx.strokeText(pl.title, pl.titleX, pl.titleY);
+  }
+  for (const pl of result.placed) {
+    setFont(ctx, NAME_FONT);
+    ctx.fillStyle = pl.color;
+    ctx.fillText(pl.text, pl.x, pl.y);
+  }
+  for (const pl of result.placed) {
+    if (!pl.titleShown) continue;
+    setFont(ctx, TITLE_FONT);
+    ctx.fillStyle = pl.titleColor;
+    ctx.fillText(pl.title, pl.titleX, pl.titleY);
   }
   setFont(ctx, SMALL_FONT);
   const stacked = [...bars];
+  const placedBubbles: Box[] = [];
   for (const b of bubbles.sort((a, c) => a.until - c.until)) {
     const x = Math.max(b.w / 2, Math.min(width - b.w / 2, b.x));
     for (let level = 0; level < 3; level++) {
@@ -229,6 +218,7 @@ function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]) {
         box = { lo: x - b.w / 2 - 2, hi: x + b.w / 2 + 2, top, bottom: top + BUBBLE_H };
       if (stacked.some((o) => overlaps(box, o))) continue;
       stacked.push(box);
+      placedBubbles.push(box);
       ctx.fillStyle = "rgba(18,18,26,.88)";
       ctx.fillRect(x - b.w / 2, top, b.w, BUBBLE_H);
       ctx.fillStyle = "#ffffff";
@@ -237,6 +227,7 @@ function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]) {
     }
   }
   ctx.restore();
+  return placedBubbles;
 }
 
 // Worn on the face. A drawn knockout frame turns the face where no measure finds it, so these come off until it stands.
@@ -258,7 +249,7 @@ function neighbourBehind(row: number[], x: number, direction: number) {
 }
 // Draws one fighter (pets, trail, body, hat, accessory) at its feet position; the canvas state is restored after.
 // `behind` is how far the nearest fighter stands behind this one, so a trailing pet knows how much room it has.
-// Returns how far the overhead UI must lift (a pet on the head or above); 0 when no pet is up there.
+// Returns how far the overhead UI must lift (a pet on the head or above) and the top of a worn hat or crown.
 function drawFighter(
   p: Player,
   y: number,
@@ -269,7 +260,7 @@ function drawFighter(
   moving: boolean,
   behind: number | undefined,
   inDuel = false,
-): number {
+): { overheadLift: number; hatTop: number | null } {
   const ko = p.koUntil > clock;
   const sprite = sprites.get(p.renderAvatar) || sprites.get(p.avatar);
   sprite?.load();
@@ -372,6 +363,24 @@ function drawFighter(
         ? feetY + hatTopY(p.hat, measured, left, -h, w, h)
         : bareTopY;
   }
+  let hatTop: number | null = null;
+  const activeFloat = Boolean(p.floatText && clock < p.floatText.until) || Boolean(p.die && clock < p.die.until);
+  if ((champion || p.hat) && activeFloat && sprite && image && frame) {
+    const measured = headFor(image, frame, steady ?? sprite.head);
+    hatTop = champion
+      ? feetY +
+        crownTopY(
+          image,
+          frame,
+          left,
+          -h,
+          w,
+          h,
+          steady ?? sprite.head,
+          steady ? { image, frame } : { image: sprite.image, frame: sprite.frames[0] ?? frame },
+        )
+      : feetY + hatTopY(p.hat, measured, left, -h, w, h);
+  }
   const tint = recolorFilter(p.petColor) || "none";
   const drawMotionPet = (drawnPet: DrawnPet) => {
     const pet = pets[drawnPet.slot];
@@ -388,6 +397,8 @@ function drawFighter(
       hop: drawnPet.hop,
       lift: drawnPet.lift,
     });
+    // A pet draws from one cached frame; this zero-area fill marks its top edge for the layout boxes without ink.
+    ctx.fillRect(Math.round(drawnPet.x), Math.round(drawnPet.baseY - drawnPet.height), 0, 0);
   };
   let layout: PetSpotLayout | null = null;
   let motion: PetMotionOutput | null = null;
@@ -493,7 +504,7 @@ function drawFighter(
   }
   ctx.restore();
   if (motion) for (const drawnPet of motion.front) drawMotionPet(drawnPet); // shoulder, head, above, front: after the fighter
-  return motion ? motion.overheadLift : 0;
+  return { overheadLift: motion ? motion.overheadLift : 0, hatTop };
 }
 
 function draw(now: number) {
@@ -527,6 +538,7 @@ function draw(now: number) {
   const labels: Label[] = [],
     bubbles: Bubble[] = [],
     bars: Box[] = [],
+    floats: FloatItem[] = [],
     wins: { fx: WinFx; x: number; y: number; s: number }[] = [];
   trail.draw(ctx, clock); // behind every fighter
   drawLootBack(clock);
@@ -585,7 +597,7 @@ function draw(now: number) {
     const s = size * p.grow;
     const fz = frozenFighterState(p);
     const ac = fz && clock < fz.until ? fz.start : animClock(p, clock);
-    const overheadLift = drawFighter(
+    const drawn = drawFighter(
       p,
       y,
       s,
@@ -596,9 +608,20 @@ function draw(now: number) {
       neighbourBehind(row, x, p.direction),
       duel?.status === "active",
     );
+    const overheadLift = drawn.overheadLift;
     const champion = isChampion(p);
-    drawEffects(p, p.x, y, clock, s, ac);
     const health = healthOf(p, duel);
+    const clearY = fighterClearY(y, s, overheadLift, Boolean(health), drawn.hatTop);
+    drawEffects(p, p.x, y, clock, s, ac, clearY);
+    if (p.floatText && clock < p.floatText.until) {
+      floats.push({
+        ft: p.floatText,
+        x: p.x,
+        clearY,
+        healthTopY: health ? healthTop(y, s, overheadLift) : null,
+        barHalfW: health ? barWidthOf(s, room) / 2 : 0,
+      });
+    }
     if (health) {
       const barWidth = barWidthOf(s, room);
       drawHealthBar(p.x, y, health, s, barWidth, overheadLift);
@@ -612,12 +635,16 @@ function draw(now: number) {
     p.labelWidth = textWidth(ctx, NAME_FONT, text); // measured once per text, not every frame
     const title = champion ? CHAMPION_TITLE : ranked ? TITLES[p.title] || "" : "";
     labels.push({
+      id: p.key,
       text,
+      shortName: p.label,
       color: champion ? CHAMPION_NAME : nameColor(p.color),
       x: p.x,
-      y: Math.round(y) + 18,
       w: p.labelWidth,
-      rank: duel ? Infinity : p.lastSeen,
+      duelist: Boolean(duel),
+      lastSeen: p.lastSeen,
+      tagOrder: p.tagOrder ?? 0,
+      tagLower: Boolean(p.tagLower),
       title,
       titleColor: champion ? CHAMPION_NAME : "#fde68a",
     });
@@ -634,9 +661,10 @@ function draw(now: number) {
     }
   }
   drawBossThrows(clock);
-  drawLabels(labels, bubbles, bars);
+  const placedBubbles = drawLabels(labels, bubbles, bars);
   drawParticles(clock, dt);
   drawImpacts(clock, dt);
+  drawFloatTexts(floats, bars, placedBubbles, clock);
   drawLootFront(clock);
   drawBossFront(clock);
   for (const w of wins) drawWinEffect(ctx, w.fx.id, w.x, w.y, w.s, (clock - w.fx.start) / WIN_EFFECT_MS, w.fx.seed);
