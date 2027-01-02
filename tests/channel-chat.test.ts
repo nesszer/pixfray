@@ -45,9 +45,9 @@ test("bot quick duel: !fight settles it at once, but chat sees the result only a
   assert.match(await r.reply("u2", "bob", "top"), /^Top 2: 1\. alice 1000 · 2\. bob 1000\./);
   assert.equal((await r.profile("u2")).wins, 0);
   assert.equal((await r.call("/looks?u=alice")).body.alice.elo, 1000);
-  // The loser's knockout (hp 0, respawnAt) would name them, so public reads leave it out; so does a website save.
-  const standing = before.every((p) => p.hp === 100 && !(p.respawnAt > Date.now()));
-  assert.ok(standing, "leaderboard shows nobody knocked out");
+  // The loser's knockout (hp 0, respawnAt) would name them, so the trimmed board carries neither field.
+  const standing = before.every((p) => !("hp" in p) && !("respawnAt" in p));
+  assert.ok(standing, "leaderboard shows no knockout fields");
   for (const id of ["u1", "u2"]) {
     const p = await r.profile(id);
     assert.ok(p.hp !== 0 && !(p.respawnAt > Date.now()), id);

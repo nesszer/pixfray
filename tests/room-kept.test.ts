@@ -211,10 +211,11 @@ test("(e) hidden results and hp on stage read live, with no profile write betwee
   const winnerWins = async () => (await row(must(duel.winnerId))).wins;
   assert.equal(await winnerWins(), 0, "a hidden win is not shown");
   const profilesBefore = r.sql("SELECT * FROM profiles ORDER BY user_id");
-  const hpBefore = (await row("u3")).hp;
+  const live = (userId: string) => must(leaderboard(r, CHANNEL, Date.now(), {}).find((p) => p.userId === userId));
+  const hpBefore = live("u3").hp;
   const hpNow = hpBefore === 1 ? 2 : 1;
   r.edit((s) => (must(s.players.find((p) => p.userId === "u3")).hp = hpNow));
-  assert.equal((await row("u3")).hp, hpNow, "hp on stage shows the live value");
+  assert.equal(live("u3").hp, hpNow, "hp on stage shows the live value");
   assert.deepEqual(r.sql("SELECT * FROM profiles ORDER BY user_id"), profilesBefore, "no profile was written");
   r.edit((s) => (must(s.duels.find((d) => d.id === duel.id)).revealAt = Date.now() - 1));
   await r.alarm();

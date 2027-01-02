@@ -100,6 +100,33 @@ test("chat commands run a full duel; Elo persists to the leaderboard; overlays g
   assert.equal("relay" in last, false);
 });
 
+test("leaderboard rows carry only the fields clients read; dollars only on the private list", async () => {
+  const r = room();
+  await r.saveAll("alice", "bob");
+  r.sql("UPDATE profiles SET dollars = 25, style_dollars = 40 WHERE user_id = 'u1'");
+  const pub = await r.board();
+  const client = ["avatar", "color", "displayName", "elo", "losses", "userId", "username", "wins"];
+  assert.deepEqual(
+    pub.map((p) => Object.keys(p).sort()),
+    [client, client],
+  );
+  assert.ok(
+    pub.every((p) => !("dollars" in p) && !("styleDollars" in p) && !("hp" in p)),
+    "no private or profile fields",
+  );
+  const priv = await r.board(true);
+  const mods = [...client, "dollars"].sort();
+  assert.deepEqual(
+    priv.map((p) => Object.keys(p).sort()),
+    [mods, mods],
+  );
+  assert.equal(priv.find((p) => p.userId === "u1").dollars, 25, "mods see dollars");
+  assert.ok(
+    priv.every((p) => !("styleDollars" in p)),
+    "style dollars stay off the board",
+  );
+});
+
 test("Show overlay off reaches the overlay snapshot; duels, chat and ranks keep working", async () => {
   const r = room();
   await r.saveAll("alice", "bob");
