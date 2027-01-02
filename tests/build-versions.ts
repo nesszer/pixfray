@@ -58,7 +58,8 @@ assert.ok(pages.length >= 11, `build output has the pages (${pages.length})`);
 for (const file of pages) {
   const text = fs.readFileSync(file, "utf8");
   const meta = /<meta name="served-version" content="([0-9a-f]{10})">/.exec(text)?.[1];
-  assert.equal(meta, refs[0]!.v, `${path.relative(out, file)} carries the served version meta`); // !: the regex above matched, so group 1 exists
+  // !: the overlay.html assert above passed, so refs has an entry
+  assert.equal(meta, refs[0]!.v, `${path.relative(out, file)} carries the served version meta`);
 }
 // !: the overlay.html assert above passed, so refs has an entry
 console.log(`PASS: ${refs.length} served module references carry ${refs[0]!.v}.`);
