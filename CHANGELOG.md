@@ -15,6 +15,16 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.44.6 - 2027-01-02
+
+Hardening from the round-5 hunt: a channel moderator can no longer change economy, rank, loot or price config keys (or roll back config), the old-cookie migration only runs on page requests (so anonymous API requests with an old-name cookie no longer pay an AuthStore read each), and an owner-off channel still serves its public crown board.
+
+- `server/config-roles.ts`: broadcaster/owner-only config key list and `restrictedConfigKeys`.
+- `server/room-routes.ts`: mod `config` patches touching restricted keys and mod `rollbackConfig` answer 403 `broadcaster_only`; `server/developer.ts` owner dev settings pass `actorRole:"owner"`.
+- `server/auth.ts`: `migrateSessionCookie` only runs for page paths.
+- `server/worker.ts`: `heldOpen` includes `crown`.
+- `docs/CONTRACTS.md`: config/rollback rows and cookie migration note.
+
 ## 0.44.5 - 2027-01-01
 
 On-demand `!drop` loot drops opened by a moderator are capped at 10 per channel per UTC day (broadcaster not limited; automatic drops not counted), so a mod can no longer mint unlimited dollars and loot items through repeated `!drop` + `!loot` and bypass the mod gift limit.
