@@ -5,8 +5,10 @@ import { opaqueBox } from "./served/pixels.ts";
 import { petSpotLayout, resolvePetSpots, type PetSpotPlacement } from "./served/pet-spots.ts";
 import { api, errorText } from "./api.ts";
 import { webHref } from "./safe-href.ts";
+import { h, $ } from "./dom.ts";
 import type { Frame } from "./served/pixels.ts";
 import { lookKeys } from "./look-key.ts";
+export { h, $ };
 // The pages' HTML names the default channel (%SITE_CHANNEL%, vite.config.ts); applyChannel swaps it for the current one.
 const TEMPLATE_CHANNEL = site.defaultChannel;
 const raw = new URLSearchParams(location.search).get("channel");
@@ -69,31 +71,6 @@ export const webLink = (url: unknown, label: string): HTMLElement => {
   return href ? h("a", { href, target: "_blank", rel: "noopener" }, label) : h("span", {}, label);
 };
 
-// Tiny DOM builder. Strings become text nodes, so user-supplied names are never parsed as HTML.
-export function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  attrs: Record<string, unknown> = {},
-  ...children: unknown[]
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(attrs)) {
-    if (value === undefined || value === null || value === false) continue;
-    if (key === "class") node.className = value as string; // callers pass the class list as a string
-    else if (key === "style" && typeof value === "object")
-      for (const [p, v] of Object.entries(value)) node.style.setProperty(p, v as string); // style values are strings
-    else if (key.startsWith("on") && typeof value === "function")
-      node.addEventListener(key.slice(2), value as EventListener); // on* attrs are event handlers
-    else if (key in node && typeof value !== "string") (node as unknown as Record<string, unknown>)[key] = value; // key in node: a property this element has (own or inherited, like value or checked)
-    else node.setAttribute(key, value === true ? "" : String(value));
-  }
-  for (const child of children.flat(Infinity))
-    if (child !== null && child !== undefined && child !== false)
-      node.append(child instanceof Node ? child : String(child));
-  return node;
-}
-// The element at selector, typed as the caller's page HTML holds it (T includes null where it may be missing).
-export const $ = <T extends Element | null = HTMLElement>(selector: string, root: ParentNode = document) =>
-  root.querySelector(selector) as T; // as T: the caller names the element type, as above
 export function setStatus(node: Element, message: string | null | undefined, kind = "") {
   node.textContent = message || "";
   node.className = "status" + (kind ? " " + kind : "");

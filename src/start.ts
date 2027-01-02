@@ -1,6 +1,6 @@
 // /start: the streamer's page. Five scenes over a 3D arena that plays the visitor's own channel name, the Twitch sign-in
 // that turns PixFray on for their channel, and the setup steps.
-import { h, $ } from "./ui.ts";
+import { h, $ } from "./dom.ts";
 import { typedChannel } from "./start-duel.ts";
 import { softwareGl } from "./start-pace.ts";
 import { mountTurnstile } from "./start-turnstile.ts";

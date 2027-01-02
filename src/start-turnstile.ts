@@ -2,7 +2,7 @@
 // (src/start.ts) and the onboarding document (src/start-onboarding.ts). Each sign-in link carries the token as
 // ?turnstile=; until the check passes, a sign-in link says so instead of leaving. A token is good for one sign-in and
 // 5 minutes, so an expired one blocks the links again until Turnstile renews it.
-import { h } from "./ui.ts";
+import { h } from "./dom.ts";
 
 type Turnstile = {
   render: (

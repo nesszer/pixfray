@@ -78,3 +78,26 @@ export function pacer() {
     return (quality = next);
   };
 }
+
+// The part of a WebGL2 context this needs, spelled out so unit tests load the file without browser types.
+type Fenced = {
+  readonly SYNC_GPU_COMMANDS_COMPLETE: number;
+  readonly SYNC_STATUS: number;
+  readonly UNSIGNALED: number;
+  fenceSync(condition: number, flags: number): object | null;
+  flush(): void;
+  getSyncParameter(sync: object, name: number): unknown;
+  deleteSync(sync: object): void;
+};
+/** Waits, at most `limit` ms, until the graphics card has done its work so far. Sizing the canvas or reading pixels
+ * before that freezes the page instead. */
+export async function drained(gl: Fenced | Pick<Fenced, "flush">, limit = 3000) {
+  if (!("fenceSync" in gl)) return;
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0),
+    until = performance.now() + limit;
+  if (!fence) return; // the context is lost
+  gl.flush();
+  while (performance.now() < until && gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.UNSIGNALED)
+    await new Promise((go) => setTimeout(go, 16));
+  gl.deleteSync(fence);
+}

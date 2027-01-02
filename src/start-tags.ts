@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { avoidPanel, type PanelBox } from "./start-onboarding-3d.ts";
 import { easeOut, range } from "./start-props.ts";
-import { h } from "./ui.ts";
+import { h } from "./dom.ts";
 
 const HEADER = 60; // px the page's header takes at the top of the stage
 
