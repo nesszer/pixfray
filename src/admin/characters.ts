@@ -85,6 +85,7 @@ let spriteLive: Sprite[] = [],
   liveShown = LIVE_CHUNK,
   liveLoaded = false,
   liveLoading = false,
+  spriteSeq = 0, // newest sprite list request: an older one that answers late must not overwrite it
   pendingKey: string | null = null; // null until the first list arrives: an empty one still says "Nothing waiting."
 const thumb = (x: Sprite) =>
   h("img", {
@@ -223,9 +224,11 @@ function renderLiveSprites() {
   );
 }
 export async function loadSprites(pendingOnly = false) {
-  const r = await api("/api/sprites/" + CHANNEL),
+  const seq = ++spriteSeq,
+    r = await api("/api/sprites/" + CHANNEL),
     pendingBox = $("#sprite-pending"),
     liveBox = $("#sprite-live");
+  if (seq !== spriteSeq) return; // a newer request (e.g. after an approve) already owns the page state
   if (!r.ok) {
     const failed = h("p", { class: "muted small" }, "Couldn't list viewer sprites: " + errorText(r));
     if (pendingKey !== null) return liveBox.replaceChildren(failed); // the waiting list already on the page stays
