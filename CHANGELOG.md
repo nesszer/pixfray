@@ -15,6 +15,15 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.44.7 - 2027-01-02
+
+Two daily funnel counters on `/api/dev/stats`, to tell whether new chatters try to join and stop, or never try:
+
+- `server/room-bot.ts`: `fray_reply` counts each `!fray` help reply the bot sends to chat (not the timed reminder, not `!fray on/off/debug`, not a reply held back by the 30 s cap).
+- `server/room-routes.ts`: `new_chatter_fighter` counts each first-time fighter saved by a chatter whose sentry row is on their first stream (`streams_seen` 1).
+- `docs/CONTRACTS.md`: both counters listed under `/api/dev/stats`.
+- `tests/channel-bot.test.ts`: covers both counters and the cases they leave out.
+
 ## 0.44.6 - 2027-01-02
 
 Hardening from the round-5 hunt: a channel moderator can no longer change economy, rank, loot or price config keys (or roll back config), the old-cookie migration only runs on page requests (so anonymous API requests with an old-name cookie no longer pay an AuthStore read each), and an owner-off channel still serves its public crown board.
