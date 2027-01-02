@@ -2672,7 +2672,7 @@ test("boss damage numbers stay above a duelist's die at every overlay size, with
         const a = spawnPlayer("a", 1375, {});
         spawnPlayer("b", 1565, {});
         if (spot) Object.assign(a, { pet, petSpots: [spot], petSpot: spot });
-        stage.arena.duels = [{ id: "d1", a: "a", b: "b", status: "active", health: { a: 100, b: 100 } }];
+        stage.arena.duels = [{ id: "d1", a: "a", b: "b", status: "active", hp: { a: 100, b: 100 } }];
         bossMod.acceptBoss(OPEN({ bossId: id, openedAt: base - 20_000, closesAt: base + 60_000 }), base);
         for (let t = 0; t <= 1500; t += 50) fullFrame(base + t);
         bossMod.bossLabels.push({ text: "3 hits -62", color: "#ffffff", start: base + 1500, slot: 0 });
