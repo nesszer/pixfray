@@ -135,6 +135,23 @@ test("parseArenaSnapshot: a good boss stays, a bad boss is dropped without faili
   assert.equal(absent.value?.boss, undefined);
 });
 
+test("random fighters leave out boss-only characters and uploads", () => {
+  const saved = new Map(spritesMod.sprites);
+  spritesMod.sprites.clear();
+  const sprite = { image: {}, loaded: true, failed: false, frames: [], animations: {}, fps: 8, load() {} };
+  for (const [id, extra] of Object.entries({
+    knight: {},
+    seraph: { boss: true },
+    "c-own": { custom: true },
+    golem: {},
+  }))
+    // a stand-in for the browser's image: fighterIds reads only the flags
+    spritesMod.sprites.set(id, { ...sprite, ...extra } as never);
+  assert.deepEqual(spritesMod.fighterIds(), ["knight", "golem"]);
+  spritesMod.sprites.clear();
+  for (const [id, s] of saved) spritesMod.sprites.set(id, s);
+});
+
 test("scale and placement for all six catalog bosses", () => {
   // Opaque heights of idle[0] measured from public/assets/characters.json and each sheet (pixels.ts opaqueBox).
   const bosses: [string, number, number, number][] = [
@@ -655,6 +672,18 @@ test("particle caps hold and every list clears at the end; demo bosses match the
       ["shuten-oni", "Shuten Oni"],
       ["eight-head-serpent", "Eight Head Serpent"],
       ["bronze-giant", "Bronze Giant"],
+      ["lava-colossus", "Lava Colossus"],
+      ["thunder-titan", "Thunder Titan"],
+      ["void-devourer", "Void Devourer"],
+      ["seraph", "Seraph"],
+      ["skeleton-lord", "Skeleton Lord"],
+      ["stone-golem", "Stone Golem"],
+      ["gashadokuro", "Gashadokuro"],
+      ["fallen-immortal", "Fallen Immortal"],
+      ["jiaolong", "Jiaolong"],
+      ["nine-tail-spirit", "Nine Tail Spirit"],
+      ["jade-golem", "Jade Golem"],
+      ["jade-treant", "Jade Treant"],
     ],
     "demo bosses match server/boss.ts BOSSES",
   );
