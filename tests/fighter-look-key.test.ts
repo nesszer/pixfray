@@ -2,7 +2,7 @@
 // loading, and pet colour or module readiness each name a different part, so src/fighter3d.ts rebuilds just that one.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bodyLookKey, petLookKey } from "../src/look-key.ts";
+import { bodyLookKey, lookKeys, petLookKey } from "../src/look-key.ts";
 
 const body = (over: Partial<Parameters<typeof bodyLookKey>[0]> = {}) =>
   bodyLookKey({
@@ -40,4 +40,19 @@ test("body parts ignore pet colour and pet parts ignore the hat", () => {
   assert.equal(body(), body({ hat: "crown" }));
   assert.notEqual(pet({}, { petColor: "gold" }), pet({}, { petColor: "ice" }));
   assert.equal(pet(), pet());
+});
+
+test("lookKeys: a hat changes the body only, an arriving pet picture changes that pet only", () => {
+  const entry = { id: "kai", url: "/assets/kai.png" },
+    pets = [{ id: "cat" }, { id: "p1", url: "/api/pets/ch/p1" }],
+    have = { hats: true, cosmetics: true, pets: true };
+  const before = lookKeys(entry, "", {}, pets, have, () => false),
+    hat = lookKeys(entry, "crown", {}, pets, have, () => false),
+    arrived = lookKeys(entry, "", {}, pets, have, () => true);
+  assert.notEqual(hat.bodyKey, before.bodyKey);
+  assert.deepEqual(hat.petKeys, before.petKeys);
+  assert.equal(arrived.bodyKey, before.bodyKey);
+  assert.equal(arrived.petKeys[0], before.petKeys[0]);
+  assert.notEqual(arrived.petKeys[1], before.petKeys[1]);
+  assert.notEqual(arrived.key, before.key);
 });
