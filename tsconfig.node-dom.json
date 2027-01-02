@@ -59,6 +59,7 @@
     "tests/shaders-page.ts",
     "tests/steady-head.test.ts",
     "tests/pet-motion.test.ts",
-    "tests/start-page.test.ts"
+    "tests/start-page.test.ts",
+    "tests/chat-panel.test.ts"
   ]
 }
