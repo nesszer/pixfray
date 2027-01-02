@@ -1,5 +1,5 @@
 // The channel page loads the sprite maker only after sign-in, and its worker only on the first picture
-// (src/dashboard.ts, src/sprite-maker.ts): signed-out visitors and viewers who never pick a picture download neither.
+// (src/dashboard.ts, src/sprite-maker.ts): signed-out visitors download neither.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
