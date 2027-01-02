@@ -642,7 +642,7 @@ export async function lootLive(room: ChannelRoom, channel: string, now: number):
 
 // The channel's live stream {id, startedAt} or null. Twitch's answer is kept for a minute; a failed lookup throws.
 // quick (duels only): a "live" answer up to LIVE_STALE_MS old is used at once while one refresh runs behind it. An
-// "offline" one never is: the first duel of a stream would be unrated.
+// "offline" answer past its minute never is: the first duel of a stream would be unrated.
 export async function currentStream(
   room: ChannelRoom,
   channel: string,
@@ -664,13 +664,13 @@ export async function currentStream(
       const refresh = adapter
         .liveStream(room.env, channel)
         .then((stream) => {
-          room.liveCache = { at: now, stream };
+          if (room.liveCache === cached) room.liveCache = { at: now, stream };
         })
         .catch((error) => {
           logRoomEvent(room, "warn", `live check failed: ${errorText(error, 80)}`, { channel });
         })
         .finally(() => {
-          room.liveRefresh = undefined;
+          if (room.liveRefresh === refresh) room.liveRefresh = undefined;
         });
       room.liveRefresh = refresh;
       room.ctx.waitUntil(refresh);

@@ -783,18 +783,21 @@ export async function checkAccountAge(room: ChannelRoom, userId: unknown, atSave
     )
     .toArray()[0];
   if (!row || row.account_created_at > 0 || now - row.account_checked_at < ACCOUNT_RETRY_MS) return;
-  sql.exec("UPDATE profiles SET account_checked_at = ? WHERE user_id = ?", now, id);
   const lookup = (async () => {
     let at = 0;
     try {
-      at = await room.lookupAccount(id);
-      if (at > 0) sql.exec("UPDATE profiles SET account_created_at = ? WHERE user_id = ?", at, id);
-    } catch (error) {
-      // anything can be thrown
-      logRoomEvent(room, "warn", `account age lookup failed: ${errorText(error, 80)}`, { userId: id });
+      try {
+        at = await room.lookupAccount(id);
+      } catch (error) {
+        // anything can be thrown
+        logRoomEvent(room, "warn", `account age lookup failed: ${errorText(error, 80)}`, { userId: id });
+      }
+      if (at > 0)
+        sql.exec("UPDATE profiles SET account_created_at = ?, account_checked_at = ? WHERE user_id = ?", at, now, id);
+      else if (!atSave) sql.exec("UPDATE profiles SET account_checked_at = ? WHERE user_id = ?", now, id);
+    } finally {
+      running.delete(id);
     }
-    if (atSave && !(at > 0)) sql.exec("UPDATE profiles SET account_checked_at = 0 WHERE user_id = ?", id);
-    running.delete(id);
   })();
   running.set(id, lookup);
   await lookup;
