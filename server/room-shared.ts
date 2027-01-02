@@ -424,7 +424,8 @@ export function compactLook(
   if (pack.morePets.length) look.morePets = pack.morePets;
   if (pack.morePetTiers.length) look.morePetTiers = pack.morePetTiers;
   if (pack.petSpots.length) look.petSpots = pack.petSpots;
-  for (const field of Object.keys(cosmetics) as (keyof Cosmetics)[]) { // as: cleanCosmetics only sets Cosmetics keys
+  for (const field of Object.keys(cosmetics) as (keyof Cosmetics)[]) {
+    // as: cleanCosmetics only sets Cosmetics keys
     const value = cosmetics[field];
     if (value) look[field] = value;
   }
