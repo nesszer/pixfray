@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { defaultConfig } from "../server/game.ts";
 import { botMessage } from "../server/eventsub.ts";
+import { readCounts } from "../server/tracker.ts";
 import { asEnv, fakeCtx, must } from "./fakes.ts";
 import { shortWaits } from "./short-waits.ts";
 import {
@@ -222,6 +223,7 @@ test("chat bot reminder: off at 0; on, it posts the !fray line as the bot each i
   await r.devLive(true);
   await r.postReminder("nesszerra", due + 30 * 60000);
   assert.equal(tw.sent.length, 1);
+  assert.equal(readCounts(r)[0]?.counts.fray_reply, undefined, "the timed reminder is not a !fray reply");
   assert.deepEqual([tw.sent[0].broadcaster_id, tw.sent[0].sender_id], ["owner1", "u9"]);
   const reminder =
     /^The arena is open! Make your fighter and join the fray: https:\/\/staging\.example\/\?channel=nesszerra$/;
@@ -235,6 +237,41 @@ test("chat bot reminder: off at 0; on, it posts the !fray line as the bot each i
   // Turned off, or the bot disconnected: nothing due.
   r.edit((s) => (s.config.reminderMin = 0));
   assert.equal(r.reminderDue(r.state()), 0);
+});
+
+test("stats: fray_reply counts !fray help replies that went out, not !fray on/off/debug or held-back lines", async () => {
+  const r = await botRoom({}, "alice");
+  r.edit((s) => (s.config.reminderMin = 0));
+  assert.match(await r.line("u1", "alice", "!fray"), /^PixFray duels/);
+  assert.equal(readCounts(r)[0]?.counts.fray_reply, 1);
+  await r.line("u1", "alice", "!fray");
+  await r.line("u2", "modmia", "!fray debug", { mod: true });
+  await r.line("u2", "modmia", "!fray off", { mod: true });
+  await r.line("u2", "modmia", "!fray on", { mod: true });
+  assert.equal(readCounts(r)[0]?.counts.fray_reply, 2, "only the two help replies counted");
+  // Fill the command share of the 30 s cap; a !fray reply the cap holds back isn't counted.
+  for (let i = 0; i < 20; i++) await r.line("u1", "alice", "!ranks");
+  assert.equal(await r.line("u1", "alice", "!fray"), "");
+  assert.equal(readCounts(r)[0]?.counts.fray_reply, 2, "a reply the cap held back isn't a reply");
+});
+
+test("stats: new_chatter_fighter counts a first-time fighter saved on a chatter's first stream only", async () => {
+  const r = room({}, { quick: true });
+  const sentry = (id: string, login: string, streams: number) =>
+    r.sql(
+      "INSERT INTO sentry_chatters (user_id, login, first_seen_at, last_seen_at, streams_seen, last_stream_id, messages) VALUES (?, ?, 1, 1, ?, 's1', 1)",
+      id,
+      login,
+      streams,
+    );
+  sentry("u1", "alice", 1);
+  sentry("u2", "bob", 2);
+  assert.equal((await r.save("u1", "alice")).status, 200);
+  assert.equal(readCounts(r)[0]?.counts.new_chatter_fighter, 1);
+  await r.save("u1", "alice", { displayName: "Alice" }); // an edit, not a first-time fighter
+  await r.save("u2", "bob"); // a chatter back on a later stream
+  await r.save("u3", "cara"); // never chatted: no sentry row
+  assert.equal(readCounts(r)[0]?.counts.new_chatter_fighter, 1, "only the first-stream first-time save counted");
 });
 
 test('chat bot: an unanswered challenge gets a "challenge expired" line, from the alarm or the next command, once', async (t) => {

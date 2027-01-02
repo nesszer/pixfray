@@ -417,14 +417,14 @@ export async function botCommand(
       botId: validUserId(msg.botId),
     });
     const expired = expiredLines(room, room.readState(channel), since);
-    lines = [
-      ...expired,
-      legacyCommandReply(first, action, out.reply),
-      ...(botId && validUserId(input.userId) !== botId
+    const extra =
+      botId && validUserId(input.userId) !== botId
         ? await botAnswer(room, channel, input, out, { botId, origin, subscriptionId })
-        : []),
-    ];
-    return json(sendBotLines(room, lines, channel, expired.length));
+        : [];
+    lines = [...expired, legacyCommandReply(first, action, out.reply), ...extra];
+    const sent = sendBotLines(room, lines, channel, expired.length);
+    if (out.reason === "help" && sent.replies.includes(lines[expired.length] || "")) count(room, "fray_reply");
+    return json(sent);
   }
   return json(sendBotLines(room, lines, channel));
 }
