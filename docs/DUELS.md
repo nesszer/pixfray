@@ -132,11 +132,22 @@ The duel is rolled at once, the moment the challenge is accepted.
   at a time and at most 5 a UTC day. A boss never opens while a loot drop is open or still owes its summary, and a
   loot drop never opens during a boss; an automatic drop that falls due then comes shortly after the boss ends. Each
   refusal gets one plain line.
-- Everyone can type `!hit`, even without a saved fighter. Each viewer gets 5 counted hits per boss, at least 4 seconds
-  apart. A hit does a random whole number from 10 to 30. Hats, levels and pets change nothing, so a newcomer counts as
-  much as a regular. A hit that can't count (no boss open, all 5 used, or still inside the 4 seconds) is treated as
-  plain chat and uses none of the command limits. The bot never replies to `!hit`.
-- The boss's health is set when it opens: 70 for each viewer who hit the channel's last boss, counting at least 3 and at most 100 viewers (3 when there was no last boss). So it runs from 210 to 7,000 and grows and shrinks with the chat.
+- A boss also comes by itself while the stream is live: a random 45 to 60 minutes after the stream is noticed, and again
+  after each boss, `!boss` ones included. At least 3 people must be watching (Twitch's viewer count); with fewer it looks
+  again every 5 minutes. It waits for an open loot drop to finish and shares the 5-a-day limit with `!boss`. The
+  **Bosses come by themselves** switch on the Rules tab (`bossAuto`, on by default) turns this off; `!boss` still works.
+- Everyone can type `!hit`, even without a saved fighter. One `!hit` joins the fight and lands the first attack; from then
+  on the fighter attacks by itself every 4 seconds until the boss falls or leaves. An attack does a random whole number
+  from 10 to 30. Hats, levels and pets change nothing, so a newcomer counts as much as a regular. A `!hit` that can't
+  count (no boss open, or already in the fight) is treated as plain chat and uses none of the command limits. The bot
+  never replies to `!hit`.
+- The boss hits back every second round (about every 8 seconds), and every round once it is under 30% health. A strike
+  knocks out a quarter of everyone fighting, rounded down and at least 1, picked at random from those standing. A
+  knocked-out fighter misses its next attack, then gets up and fights on by itself. It loses no dollars and is paid as
+  usual. A fighter in a duel can be struck too: the duel plays on unchanged, but it still misses its next boss attack.
+- The boss's health is set when it opens: 220 for each viewer who fought the channel's last boss, counting at least 2
+  and at most 100 viewers (2 when there was no last boss), for a 90 second fight. A longer or shorter `bossSec` scales it.
+  So it runs from 440 to 22,000 at 90 seconds and grows and shrinks with the chat.
 - Win: when its health reaches 0 the boss is down at once. Each hitter with a saved fighter gets `bossWinDollars`
   (10 PixFray dollars by default). The top hitter (most damage; a tie goes to whoever reached it first) gets the
   "Boss Slayer" title, kept forever and never sold or given by a loot drop. A Twitch account under 7 days old can hit

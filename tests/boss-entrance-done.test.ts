@@ -1775,7 +1775,7 @@ test("late one-shots that would run inside a hush are skipped", () => {
 });
 
 // ---------- 10. demo and docs ----------
-test("demo boss=<id> opens at 2 s, hits from 8.4 s every 663 ms, falls near 27 s and ends by 33 s", async () => {
+test("demo boss=<id> opens at 2 s, joins from 8.4 s, rounds every 4 s, falls near 27 s and ends by 34 s", async () => {
   const specs: [string, string][] = [
     ...BOSSES.map(([id, name]): [string, string] => [id, name]),
     ["not-a-boss", "Frost Dragon"],
@@ -1793,14 +1793,19 @@ test("demo boss=<id> opens at 2 s, hits from 8.4 s every 663 ms, falls near 27 s
     };
     demoMod.setupDemoArena();
     const timeouts = timers.filter((t) => t.every === null);
-    assert.equal(timeouts.length, 29, `${param}: one open timer and 28 hit timers`);
+    assert.equal(timeouts.length, 14, `${param}: one open timer, 8 joins and 5 rounds`);
     const openTimer = timeouts.find((t) => t.at === base + 2000);
     assert.ok(openTimer, `${param}: boss opens at 2000 ms`);
     const hitTimers = timeouts.filter((t) => t.at >= base + 8000).sort((a, b) => a.at - b.at);
-    assert.equal(hitTimers.length, 28, `${param}: 28 hits`);
-    for (let i = 0; i < hitTimers.length; i++) {
-      assert.equal(hitTimers[i]?.at, base + 8400 + i * 663, `${param}: hit ${i + 1} at 8400 + 663*i ms`);
-    }
+    assert.equal(hitTimers.length, 13, `${param}: 8 joins and 5 rounds`);
+    assert.deepEqual(
+      hitTimers.map((t) => t.at - base),
+      [
+        ...Array.from({ length: 8 }, (_, i) => 8400 + i * 120),
+        ...Array.from({ length: 5 }, (_, i) => 10_400 + i * 4000),
+      ],
+      `${param}: joins from 8.4 s, then a round every 4 s`,
+    );
     // open the boss, then draw at its own nameAt + 150 to read its big name
     clearTimer(openTimer.id);
     clock = openTimer.at;
@@ -1838,7 +1843,7 @@ test("demo boss=<id> opens at 2 s, hits from 8.4 s every 663 ms, falls near 27 s
     }
     let winStart = 0,
       endAt = 0;
-    for (let t = lastT + 20; t <= base + 33_000; t += 20) {
+    for (let t = lastT + 20; t <= base + 34_000; t += 20) {
       bossFrame(t);
       if (!winStart && bossMod.bossDebug().phase === "win") winStart = t;
       if (winStart && !bossMod.bossShowing()) {
@@ -1850,7 +1855,7 @@ test("demo boss=<id> opens at 2 s, hits from 8.4 s every 663 ms, falls near 27 s
       winStart > base + 26_000 && winStart < base + 28_500,
       `${param}: boss falls near 27 s, got ${winStart - base}`,
     );
-    assert.ok(endAt > 0 && endAt <= base + 33_000, `${param}: clip ends by 33 s, got ${endAt - base}`);
+    assert.ok(endAt > 0 && endAt <= base + 34_000, `${param}: clip ends by 34 s, got ${endAt - base}`);
     // interval timer cleaned
     timers = [];
     g.location = {

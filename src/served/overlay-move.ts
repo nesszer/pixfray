@@ -5,6 +5,7 @@ import type { Player } from "./overlay-stage.ts";
 import { placeMeet } from "./overlay-duels.ts";
 import { keepOnStage, roomGap, walkStep } from "./crowd.ts";
 import { isFighterFrozen, stepBossKnockback } from "./overlay-boss-entrance.ts";
+import { fightSpot, runToFight } from "./overlay-boss-strike.ts";
 
 type Zone = { x: number; gap: number; label: number };
 /** What a whole frame shares: the running duels' ground, everyone on stage, and the duelists by user id. */
@@ -27,7 +28,8 @@ export function moveFighter(p: Player, duel: ArenaDuel | null, clock: number, dt
   const { zones, everyone, byId } = floor;
   const opponent = duel ? byId.get(String(String(duel.a) === p.userId ? duel.b : duel.a)) : undefined;
   const ko = p.koUntil > clock;
-  let moving = false;
+  let moving = false,
+    charging = false;
   const left = Math.min(size / 2, width / 2),
     right = Math.max(left, width - size / 2);
   // A duelist facing its opponent never reads the ground the duels take; one whose opponent is off stage strolls, so it does.
@@ -58,11 +60,16 @@ export function moveFighter(p: Player, duel: ArenaDuel | null, clock: number, dt
   } else if (duel?.status === "pending" && opponent) {
     p.direction = opponent.x >= p.x ? 1 : -1;
   } else if (!ko && !(p.holdUntil > clock)) {
-    // A stroll to a spot of its own, short of the neighbours and the duels (crowd.ts walkStep).
+    // Into the boss fight, else a stroll to a spot of its own, short of the neighbours and the duels (crowd.ts walkStep).
+    const spot = duel ? null : fightSpot(p, clock, taken);
+    charging = spot !== null;
     const gap = roomGap(width, size, players.size);
-    moving = walkStep(p, everyone, clock, dt, { gap, left, right, rand: Math.random, zones: taken });
+    moving =
+      spot === null
+        ? walkStep(p, everyone, clock, dt, { gap, left, right, rand: Math.random, zones: taken })
+        : runToFight(p, spot, dt);
   }
-  if (duel?.status !== "active" && !ko) {
+  if (duel?.status !== "active" && !ko && !charging) {
     // A bystander who walks into a duel turns back; one already inside walks out the nearer open side.
     const zone = taken.find((z) => p.x > z.lo && p.x < z.hi);
     if (zone && (zone.lo >= left || zone.hi <= right)) {

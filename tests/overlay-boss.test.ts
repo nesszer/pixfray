@@ -76,6 +76,7 @@ const { createArenaClient } = await import("../src/served/arena-client.ts");
 const spritesMod = await import("../src/served/overlay-sprites.ts");
 const bossProps = await import("../src/served/overlay-boss-props.ts");
 const bossPropsExtra = await import("../src/served/overlay-boss-props-extra.ts");
+const { MOVES } = await import("../src/served/overlay-boss-strike.ts");
 const { acceptBoss, clearBoss, bossShowing, bossDebug, drawBossBack, bossScale, bossPlaceX, BOSS_CAPS, step } = bossMod;
 stage.setArenaSettled(true);
 
@@ -687,6 +688,7 @@ test("particle caps hold and every list clears at the end; demo bosses match the
     ],
     "demo bosses match server/boss.ts BOSSES",
   );
+  for (const [id] of rules.DEMO_BOSSES) assert.ok(MOVES[id], `${id} has its own strike, not the grey default`);
   assert.equal(rules.demoBossFor(null), null);
   assert.equal(rules.demoBossFor(""), null);
   assert.deepEqual(rules.demoBossFor("golem"), { bossId: "golem", name: "Golem" });
