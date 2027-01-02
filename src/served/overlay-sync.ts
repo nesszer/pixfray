@@ -27,6 +27,7 @@ import {
   arenaEnabled,
   arenaSettled,
   channel,
+  chatTextShown,
   debug,
   demo,
   droppedAt,
@@ -219,7 +220,7 @@ export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revisio
   const snapshot = welcomeMerge(incoming);
   arena.chat = snapshot.chat || null;
   if (snapshot.crown) arena.championId = snapshot.crown.championId;
-  hideBubbles(switches.overlayBubbles, players.values()); // gone now, not after its 4 s
+  hideBubbles({ chat: chatTextShown(), taunts: switches.overlayBubbles }, players.values()); // gone now, not after its 4 s
   arena.duels = snapshot.duels ?? [];
   for (const id of meetPoints.keys())
     if (!replays.has(id) && !arena.duels.some((duel) => duel.id === id && duel.status === "active"))
@@ -393,16 +394,18 @@ export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] |
   const hidden = overlayHidden();
   const bossHitLine = bossShowing() && (message.text || "").trim().toLowerCase() === "!hit";
   p.lastSeen = now;
-  p.messageId = message.id || "";
-  p.text = !hidden && switches.overlayBubbles && !bossHitLine ? truncateText(message.text || "", 72) : "";
-  p.bubbleUntil = hidden || bossHitLine ? 0 : now + 4000;
   const command = parseCommand(message.text || "");
+  if (hidden) clearBubble(p);
+  else if (chatTextShown()) {
+    p.messageId = message.id || "";
+    p.text = command || bossHitLine ? "" : truncateText(message.text || "", 72);
+    p.bubbleUntil = bossHitLine ? 0 : now + 4000;
+  } // chat messages off: a win taunt already showing keeps its own time
   if (command?.type === "jump") {
     if (!hidden && now - p.lastJump >= 3000) {
       p.vy = -300;
       p.lastJump = now;
     }
-    p.text = "";
   } else if (command) {
     // !avatar and !color: chat looks are kept in this browser, for unranked viewers only
     if (!ranked && (command.type === "color" || canWear(command.value))) {
@@ -411,7 +414,6 @@ export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] |
       persist();
       if (command.type === "avatar") applyArenaProfile(p);
     }
-    p.text = "";
   } else if (!bossHitLine && !hidden && now - (p.lastReaction || 0) > 1500 && !duelFor(p)) {
     p.vy = -140;
     p.lastReaction = now;

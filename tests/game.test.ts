@@ -695,6 +695,7 @@ test("config patches out of range are refused without bumping the version", () =
     [{ abilities: { strike: { amount: 5 } } }, "invalid_config_ability_field"],
     [{ quickDuel: "yes" }, "invalid_config_quickDuel"],
     [{ announce: "left" }, "invalid_config_announce"],
+    ...["no", 0].map((v): Row => [{ overlayChatText: v }, "invalid_config_overlayChatText"]),
     ...["no", 0].map((v): Row => [{ overlayBubbles: v }, "invalid_config_overlayBubbles"]),
     ...["no", 0].map((v): Row => [{ overlayFx: v }, "invalid_config_overlayFx"]),
     ...["no", 0].map((v): Row => [{ overlaySound: v }, "invalid_config_overlaySound"]),
@@ -2059,4 +2060,24 @@ test("bot fight: the bot and its unrated mark survive a reload from storage", ()
     reloaded.duels.find((d) => d.id === r.duelId),
     { unrated: "bot" },
   );
+});
+
+test("chat messages over fighters: off for new and existing channels, and a streamer's choice stays", () => {
+  assert.equal(createInitialState("x").config.overlayChatText, false, "a new channel starts off");
+  // A channel saved before the switch existed: every other key stored, bubbles on, and no overlayChatText.
+  const { overlayChatText: _, ...before } = { ...defaultConfig(), overlayBubbles: true, maxOnStream: 33 };
+  const stored = normalizeGameState({ ...createInitialState("x"), config: before as Config, configVersion: 7 }); // as: an older stored config lacks the new key
+  assert.deepEqual(
+    [stored.config.overlayChatText, stored.config.overlayBubbles, stored.config.maxOnStream, stored.configVersion],
+    [false, true, 33, 7],
+    "off now, with nothing else it saved changed",
+  );
+  const turned = reduceGame(
+    stored,
+    { type: "admin", actorId: "mod", action: "config", payload: { patch: { overlayChatText: true } } },
+    1_000_000,
+  );
+  assert.equal(turned.result.ok, true);
+  const reloaded = normalizeGameState(JSON.parse(JSON.stringify(turned.state)));
+  assert.equal(reloaded.config.overlayChatText, true, "on, and still on after the room loads again");
 });

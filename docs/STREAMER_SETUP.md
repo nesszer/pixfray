@@ -171,7 +171,8 @@ the link stays short instead of carrying options. A change another mod makes sho
 - **Fighter size** sets how big the characters are on the overlay: Small (48 px), Medium (60 px, the default) or
   Large (96 px). Saved for the channel, so open overlays change within seconds. An older link with `size=` keeps that
   size until you copy the link again.
-- **Chat bubbles** shows each chat message and win taunt above the chatter's fighter.
+- **Chat messages** shows what each viewer types above their fighter for a few seconds (off until you turn it on).
+- **Win taunts** shows a duel winner's taunt above their fighter.
 - **Hit effects** draws the glow, sparks, shake and knockout push-in on a landed blow.
 - **Duel sounds** plays the short synthesized blips (off until you or the link turns it on).
 - **Banner** picks where the duel announcement shows: **Off** (the default), **Top** or **Bottom**.
@@ -186,7 +187,7 @@ to save is unchanged.
 
 A link that already names one of these wins over the switch, because the page can't see the links you pasted: an
 older link with `bubbles=0`, `fx=off` or `show=0` keeps that feature hidden whatever the switch says, and one
-with `sound=1` keeps playing sounds after you turn **Duel sounds** off. Copy the link again to drop the old one.
+with `sound=1` or `chat=1` keeps its sounds or chat messages after you turn that switch off. Copy the link again to drop the old one.
 
 The step has two quick picks of its own, each one saved on its own:
 

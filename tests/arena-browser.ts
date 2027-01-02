@@ -331,7 +331,7 @@ try {
     revision: 3,
     build: "build-1",
     chat: { connected: true, lastSeen: Date.now(), status: "enabled" },
-    config: { maxHp: 100, announce: "top", maxOnStream: 15 },
+    config: { maxHp: 100, announce: "top", maxOnStream: 15, overlayChatText: true },
     duels: [{ ...initial.duels[0], hp: { 101: 65, 202: 100 } }],
     events: [
       {

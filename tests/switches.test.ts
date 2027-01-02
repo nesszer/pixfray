@@ -35,6 +35,7 @@ test("every overlay switch names one link option and defaults its channel settin
     OVERLAY_SWITCHES.map((s) => [s.key, s.param, s.force, s.defaultOn]),
     [
       ["overlayShown", "show", "0", true],
+      ["overlayChatText", "chat", "1", false],
       ["overlayBubbles", "bubbles", "0", true],
       ["overlayFx", "fx", "off", true],
       ["overlaySound", "sound", "1", false],
@@ -95,14 +96,18 @@ test("settingOn: a mod page with no link reads an unset switch as its own defaul
 });
 
 // What acceptArenaSnapshot (src/served/overlay-sync.ts) does with the two above, on the pure helper it calls.
-test("a snapshot that turns bubbles off takes down a bubble already showing", () => {
-  const bubbles = entry("overlayBubbles");
-  const bubble = { text: "hello", bubbleUntil: 9 };
-  hideBubbles(switchOn(null, false, bubbles), [bubble]);
-  assert.deepEqual(bubble, { text: "", bubbleUntil: 0 }, "cleared on this snapshot, not after its few seconds");
-  const kept = { text: "hello", bubbleUntil: 9 };
-  hideBubbles(switchOn(null, true, bubbles), [kept]);
-  assert.deepEqual(kept, { text: "hello", bubbleUntil: 9 }, "on: the bubble stays to its own timer");
+test("a snapshot takes down only the bubbles whose switch is off", () => {
+  const chat = () => ({ text: "hello", bubbleUntil: 9, messageId: "m1" });
+  const taunt = () => ({ text: "Too easy.", bubbleUntil: 9, messageId: "" });
+  const gone = { text: "", bubbleUntil: 0 };
+  const after = (shown: { chat: boolean; taunts: boolean }) => {
+    const pair = [chat(), taunt()];
+    hideBubbles(shown, pair);
+    return pair;
+  };
+  assert.deepEqual(after({ chat: false, taunts: true }), [{ ...chat(), ...gone }, taunt()], "the message goes now");
+  assert.deepEqual(after({ chat: true, taunts: false }), [chat(), { ...taunt(), ...gone }], "the taunt goes now");
+  assert.deepEqual(after({ chat: true, taunts: true }), [chat(), taunt()], "on: both stay to their own timers");
 });
 
 // The overlay runtime behind the switch: a hidden overlay clears the stage, makes no sound and stops drawing; showing
@@ -895,4 +900,65 @@ test("an embedded preview and mute=1 stay silent, and top-level OBS still plays 
   assert.equal(obs.muted, false, "a top-level OBS page is not muted");
   assert.equal(obs.hidden, false, "OBS shows the overlay");
   assert.equal(obs.audio, 1, "OBS: the blip opens its one AudioContext");
+});
+
+// What a chat line does on the overlay for a link and a channel config; config null is a link without arena=1.
+const chatLines = (query: string, config: string | null) =>
+  overlayRuntime<{ bubble: string; name: string; color: string; jumped: boolean; taunt: string; live: string[] }>(
+    query,
+    1920,
+    1080,
+    `
+await stage.configure();
+stage.resize();
+const snap = (revision, over) => sync.acceptArenaSnapshot({
+  revision, paused: false, build: "x", config: makeConfig(over), players: [], duels: [], events: [],
+});
+const say = (text, id) => sync.onMessage({ id, userId: "9", username: "viewer", displayName: "Viewer", text });
+const config = ${config};
+if (config) snap(1, config);
+say("hello stream", "m1");
+const p = stage.players.get("viewer");
+const bubble = p.text || "";
+const live = [];
+if (config) {
+  for (const on of [true, false]) {
+    snap(on ? 2 : 3, { ...config, overlayChatText: on });
+    live.push(p.text || "");
+    say("again", "m" + on);
+    live.push(p.text);
+  }
+  snap(4, config);
+}
+p.text = "Too easy."; p.messageId = ""; p.bubbleUntil = Date.now() + 4500;
+say("gg", "m3");
+if (config) snap(5, config);
+const taunt = p.text;
+say("!color #ff0000", "m4");
+p.vy = 0;
+say("!jump", "m5");
+return { bubble, name: p.label, color: p.color, jumped: p.vy === -300, taunt, live };
+`,
+  );
+
+test("chat messages over fighters: off unless the channel or the link turns them on", async () => {
+  const link = "?channel=nesszerra";
+  const rows: [string, string | null, string, string][] = [
+    [link + "&arena=1", "{ overlayBubbles: true }", "", "a channel that never chose: off"],
+    [link + "&arena=1", "{ overlayChatText: true }", "hello stream", "the streamer turned it on"],
+    [link + "&arena=1&bubbles=0", "{ overlayChatText: true }", "", "an old link with bubbles=0 stays clear"],
+    [link + "&arena=1&chat=1", "{}", "hello stream", "a link with chat=1"],
+    [link, null, "", "a link without arena=1: off"],
+  ];
+  for (const [query, config, want, why] of rows) {
+    const r = await chatLines(query, config);
+    assert.equal(r.bubble, want, why);
+    assert.deepEqual([r.name, r.color, r.jumped], ["Viewer", "#ff0000", true], why + ": name and commands still work");
+  }
+});
+
+test("chat messages over fighters: the switch acts on an open overlay, and off leaves a win taunt alone", async () => {
+  const r = await chatLines("?channel=nesszerra&arena=1", "{ overlayBubbles: true }");
+  assert.deepEqual(r.live, ["", "again", "", ""], "on: the next line shows; off: it goes at once and no more come");
+  assert.equal(r.taunt, "Too easy.", "the winner typing gg and the next snapshot don't take the taunt down");
 });
