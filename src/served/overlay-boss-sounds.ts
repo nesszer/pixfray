@@ -21,9 +21,11 @@ export type BossSoundKind =
   | "hammer"
   | "steam";
 
+// the four WebAudio waves, written out so a test without DOM types can read this file
+export type BossWave = "sine" | "square" | "sawtooth" | "triangle";
 export type BossSoundLayer =
-  | { kind: "osc"; wave: OscillatorType; from: number; to: number; ms: number; vol: number }
-  | { kind: "noise"; filter: BiquadFilterType; from: number; to: number; ms: number; vol: number };
+  | { kind: "osc"; wave: BossWave; from: number; to: number; ms: number; vol: number }
+  | { kind: "noise"; filter: "lowpass" | "highpass" | "bandpass"; from: number; to: number; ms: number; vol: number };
 
 export const BOSS_SOUNDS: Readonly<Record<BossSoundKind, readonly BossSoundLayer[]>> = {
   boulder: [

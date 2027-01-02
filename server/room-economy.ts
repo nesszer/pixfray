@@ -12,7 +12,7 @@ import { buildOf, COSMETIC_KINDS, cosmeticItem, cosmeticPrice, MAX_BUILDS, slotP
 import type { CosmeticKind } from "./cosmetics.ts";
 import type { CheckinReply, GiveReply } from "./replies.ts";
 import { crownCheckin, recordCrown } from "./crown.ts";
-import type { Duel, GameState } from "./model.ts";
+import type { Duel, GameState, LiveStream } from "./model.ts";
 import { errorText, getProfile, getProfileByUsername, MAX_DOLLARS, safeJsonParse } from "./room-shared.ts";
 import type { JsonObject, ProfileTable } from "./room-shared.ts";
 import type { ActorRole } from "./parse.ts";
@@ -640,7 +640,7 @@ export async function lootLive(room: ChannelRoom, channel: string, now: number):
 }
 
 // The channel's live stream {id, startedAt} or null. Twitch's answer is kept for a minute; a failed lookup throws.
-export async function currentStream(room: ChannelRoom, channel: string, now: number) {
+export async function currentStream(room: ChannelRoom, channel: string, now: number): Promise<LiveStream | null> {
   if (room.env?.DEV_TOOLS_TOKEN) {
     const dev = room.ctx.storage.sql
       .exec<{ stream_id: string; started_at: number }>("SELECT stream_id, started_at FROM dev_live WHERE id = 1")
