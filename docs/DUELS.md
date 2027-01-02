@@ -136,6 +136,7 @@ The duel is rolled at once, the moment the challenge is accepted.
   after each boss, `!boss` ones included. At least 3 people must be watching (Twitch's viewer count); with fewer it looks
   again every 5 minutes. It waits for an open loot drop to finish and shares the 5-a-day limit with `!boss`. The
   **Bosses come by themselves** switch on the Rules tab (`bossAuto`, on by default) turns this off; `!boss` still works.
+  No boss comes while duels are paused.
 - Everyone can type `!hit`, even without a saved fighter. One `!hit` joins the fight and lands the first attack; from then
   on the fighter attacks by itself every 4 seconds until the boss falls or leaves. An attack does a random whole number
   from 10 to 30. Hats, levels and pets change nothing, so a newcomer counts as much as a regular. A `!hit` that can't

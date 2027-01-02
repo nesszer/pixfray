@@ -1,6 +1,6 @@
 // The chat boss on the overlay: a giant from the catalog drops in from above on the right, chat throws tomatoes with
 // !hit, and it falls or walks away. The server owns the rules and the money; this file only shows the fight and its ending.
-import { floatText, playSound, pushFocus } from "./overlay-fx.ts";
+import { floatText, playBossSound, pushFocus } from "./overlay-fx.ts";
 import {
   duelFor,
   findPlayer,
@@ -361,7 +361,7 @@ function spawnSplats(x: number, y: number, clock: number, [dark, light]: readonl
 
 function startThud(clock: number, b: Boss) {
   labels.length = 0;
-  playSound("ko");
+  playBossSound("ko");
   const m = layoutOf(b);
   const bx = bodyX(b, clock);
   if (switches.overlayFx) {
@@ -399,7 +399,7 @@ function landHit(t: Throw, clock: number, b: Boss, before: number) {
   }
   if (clock - b.lastHitSoundAt >= HIT_SOUND_GAP_MS) {
     b.lastHitSoundAt = clock;
-    playSound("hit");
+    playBossSound("hit");
   }
   if (clock - b.lastTintAt >= TINT_GAP_MS) {
     b.lastTintAt = clock;
@@ -499,7 +499,8 @@ function applyHit(show: BossShow, now: number, delay = 0) {
         swung: true,
       });
     } else throws.push(throwHit);
-  } else if (throws.length >= MAX_AIR_TOMATOES) landHit(throwHit, now, b, before);
+  } else if (throws.length >= MAX_AIR_TOMATOES && show.round) undrawnHits.push(throwHit);
+  else if (throws.length >= MAX_AIR_TOMATOES) landHit(throwHit, now, b, before);
   else throws.push(throwHit);
 }
 
@@ -584,7 +585,7 @@ function updateCoins(clock: number, b: Boss) {
     p.bubbleUntil = clock;
     if (clock - b.lastCoinSoundAt >= HIT_SOUND_GAP_MS) {
       b.lastCoinSoundAt = clock;
-      playSound("coin");
+      playBossSound("coin");
     }
   }
 }
@@ -600,7 +601,7 @@ export function step(clock: number) {
       stepEntrance(b, m, place, FLOOR_Y(), clock);
     }
     stepFight(b, clock);
-    for (const t of throws) {
+    for (const t of [...throws, ...undrawnHits]) {
       if (t.swung || clock < t.swingAt) continue;
       t.swung = true;
       if (!t.onStage) continue;
@@ -652,7 +653,7 @@ export function step(clock: number) {
       const walkStart = b.timedOut ? TIMEOUT_LAUGH_MS : 0;
       if (b.timedOut && !b.turned && age >= walkStart) {
         b.turned = true;
-        playSound("miss");
+        playBossSound("miss");
       }
       if (age >= TIMEOUT_MS) finishBoss();
     } else if (b.phase === "silent") {

@@ -172,6 +172,7 @@ export function bossEndText(o: BossEndInput): string {
 /** The openBoss refusal code -> chat line for !boss (one plain line each). */
 export const BOSS_OPEN_REFUSALS: { [why: string]: string } = {
   offline: "A boss can't come while the stream is offline.",
+  paused: "Duels are paused, so a boss can't come. Turn them back on first.",
   already_open: "A boss is already here. Type !hit to fight it.",
   loot_open: "A loot drop is still going. Try !boss again once it flies away.",
   leaving: "The last boss is still leaving. Try !boss again in a minute.",

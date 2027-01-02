@@ -106,6 +106,7 @@ test("the switch, the bot being off and a channel without bosses each stop it; t
   for (const [off, on] of [
     [{ bossAuto: false }, { bossAuto: true }],
     [{ botEnabled: false }, { botEnabled: true }],
+    [{ enabled: false }, { enabled: true }],
   ] as const) {
     await set(off);
     assert.equal(autoAt(r), 0, JSON.stringify(off));
@@ -115,6 +116,17 @@ test("the switch, the bot being off and a channel without bosses each stop it; t
     assert.ok(autoAt(r) - Date.now() >= 45 * MIN - 1000, JSON.stringify(on));
   }
   assert.equal((await r.admin("config", { patch: { bossAuto: "yes" } }, OWNER)).body.reason, "invalid_config_bossAuto");
+});
+
+test("!boss says duels are paused instead of opening a fight nobody can join", async (t) => {
+  const { r, opens } = await setup(t);
+  await r.admin("config", { patch: { enabled: false } }, OWNER);
+  await r.line("m1", "modmia", "!boss", { mod: true });
+  assert.equal(open(r), false);
+  assert.equal(opens(), 0);
+  await r.admin("config", { patch: { enabled: true } }, OWNER);
+  await r.line("m1", "modmia", "!boss", { mod: true });
+  assert.equal(opens(), 1);
 });
 
 test("a channel that doesn't run bosses never sets the timer", async (t) => {

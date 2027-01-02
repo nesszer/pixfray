@@ -208,7 +208,7 @@ function openBossWindow(
 }
 
 /** !boss: opens a fight with its line, once Twitch takes the line (like openLootDrop). Returns "" when it opened,
- * else "offline", "unavailable", "already_open", "loot_open", "leaving", "daily_cap" or "not_sent". */
+ * else "offline", "unavailable", "paused", "already_open", "loot_open", "leaving", "daily_cap" or "not_sent". */
 export async function openBoss(
   room: ChannelRoom,
   channel: string,
@@ -223,6 +223,7 @@ export async function openBoss(
   if (!fake && !(await botMayPost(room, channel))) return "unavailable";
   const botOn = fake || (botSender(room) && room.readState(channel).config.botEnabled !== false);
   if (!botOn || customBoss(room)) return "unavailable";
+  if (room.readState(channel).config.enabled === false) return "paused"; // no !hit would count
   const stamp = clock();
   const refused = reserveBossOpen(room, now, stamp);
   if (refused) return refused;
@@ -708,7 +709,7 @@ const autoAt = (room: ChannelRoom): number =>
   0;
 
 /** When the next automatic boss is due, or null. Set a random wait out the first time and after any boss opens (which
- * clears it), only while the channel runs bosses, bossAuto is on and the bot reads and answers chat. */
+ * clears it), only while the channel runs bosses, bossAuto and duels are on and the bot reads and answers chat. */
 export function bossAutoDue(
   room: ChannelRoom,
   state: GameState,
@@ -716,8 +717,14 @@ export function bossAutoDue(
   rand: () => number = Math.random,
 ): number | null {
   const at = autoAt(room);
-  const { bossAuto, botEnabled } = state.config;
-  if (!bossAuto || botEnabled === false || !bossRuns(room.env, state.channel) || !room.botSource(state)) {
+  const { bossAuto, botEnabled, enabled } = state.config;
+  if (
+    !bossAuto ||
+    botEnabled === false ||
+    enabled === false ||
+    !bossRuns(room.env, state.channel) ||
+    !room.botSource(state)
+  ) {
     if (at) setAutoAt(room, 0);
     return null;
   }
