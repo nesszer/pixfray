@@ -417,17 +417,17 @@ export function drawBronzeHeat(floorY: number, elapsed: number) {
   for (const time of times) {
     const age = elapsed - time;
     if (age < 0 || age >= 400) continue;
-    const strength = age < 120 ? 1 : 1 - (age - 120) / 280;
+    const strength = 1 - age / 400;
     drawPixelGlow(
       width,
       floorY + 3 * c,
-      44 * c,
-      34 * c,
+      36 * c,
+      30 * c,
       2 * c,
       [
-        [1, "#f97316", 0.16],
-        [0.72, "#fb923c", 0.24],
-        [0.46, "#fde047", 0.34],
+        [1, "#f59e0b", 0.12],
+        [0.72, "#fbbf24", 0.26],
+        [0.48, "#fde047", 0.6],
       ],
       strength,
       floorY,

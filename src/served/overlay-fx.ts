@@ -29,6 +29,7 @@ type Banner = Span & { x: number; text: string; title: string; color: string; su
 const particles: Particle[] = [];
 export const glows: Glow[] = []; // light flashes where blows land
 export const sparks: Particle[] = []; // bright streaks thrown off by blows; they hold still during hit stop
+export const floatBoxes: Box[] = []; // whole-life boxes of the floating text placed this frame
 export const banners: Banner[] = []; // the "Sudden death!" banner above a duel that goes to sudden death
 export let push: { x: number; y: number; start: number } | null = null; // knockout push-in: the view zooms toward it
 /** Effects still on screen; the draw loop keeps running while any are (overlay-frame.ts sceneIdle). */
@@ -39,6 +40,7 @@ export function clearEffects() {
   glows.length = 0;
   sparks.length = 0;
   banners.length = 0;
+  floatBoxes.length = 0;
   push = null;
 }
 const PUSH = 0.18,
@@ -482,8 +484,16 @@ export type FloatItem = {
   barHalfW: number;
 };
 /** Floating hit text: starts clear above bars, bubbles, pets and hats, rises 30 px and fades, never bobs down. */
-export function drawFloatTexts(items: FloatItem[], bars: Box[], bubbles: Box[], now: number) {
+export function drawFloatTexts(
+  items: FloatItem[],
+  bars: Box[],
+  bubbles: Box[],
+  now: number,
+  startBoxes: Box[] = [],
+  resultBox: Box | null = null,
+) {
   const placed: Box[] = [];
+  floatBoxes.length = 0;
   ctx.save();
   ctx.textAlign = "center";
   ctx.lineWidth = 4;
@@ -494,38 +504,76 @@ export function drawFloatTexts(items: FloatItem[], bars: Box[], bubbles: Box[], 
     const w = textWidth(ctx, FLOAT_FONT, ft.text);
     const t = 1 - (ft.until - now) / ft.life;
     const baseStart = item.clearY - 6;
+    const healthTopY = item.healthTopY;
     let x = clampLabelX(item.x, w, width);
+    const halfW = w / 2 + 4;
+    const wholeBox = (x0: number, start: number): Box => ({
+      lo: x0 - halfW,
+      hi: x0 + halfW,
+      top: start - 54,
+      bottom: start + 4,
+    });
     let drawY: number;
-    if (baseStart < 28 && item.healthTopY !== null) {
+    let placedBox: Box;
+    if (baseStart < 28 && healthTopY !== null) {
+      // Short stage: text sits beside the health bar, facing the middle of the stage.
       const dir = item.x <= width / 2 ? 1 : -1;
       x = clampLabelX(item.x + dir * (item.barHalfW + 8 + w / 2), w, width);
-      drawY = Math.max(28, item.healthTopY + 8 - t * 30);
-      placed.push({ lo: x - w / 2 - 4, hi: x + w / 2 + 4, top: drawY - 22, bottom: drawY + 4 });
+      drawY = Math.max(28, healthTopY + 8 - t * 30);
+      if (resultBox) drawY = Math.max(drawY, resultBox.bottom + 24);
+      placedBox = { lo: x - halfW, hi: x + halfW, top: drawY - 22, bottom: drawY + 4 };
     } else {
+      const firstFrame = ft.extraLift === undefined && ft.side === undefined;
+      const obstacles = firstFrame ? [...bars, ...startBoxes] : bars;
       let start = baseStart - (ft.extraLift ?? 0);
-      const boxAt = (s: number): Box => ({
-        lo: x - w / 2 - 4,
-        hi: x + w / 2 + 4,
-        top: s - 54,
-        bottom: s + 4,
-      });
       for (let i = 0; i < 6; i++) {
-        const box = boxAt(start);
-        const hits = [...bars, ...bubbles, ...placed].filter((o) => overlaps(box, o));
+        const box = wholeBox(x, start);
+        const hits = [...obstacles, ...bubbles, ...placed].filter((o) => overlaps(box, o));
         if (!hits.length) break;
         start = Math.min(...hits.map((h) => h.top)) - 6;
       }
       const lift = Math.max(ft.extraLift ?? 0, baseStart - start);
       ft.extraLift = lift;
       const finalStart = baseStart - lift;
-      drawY = Math.max(28, finalStart - t * 30);
-      placed.push(boxAt(finalStart));
+      const normalBox = wholeBox(x, finalStart);
+      if (healthTopY !== null && (ft.side !== undefined || Boolean(resultBox && overlaps(normalBox, resultBox)))) {
+        const startBase = Math.max(28, healthTopY + 8, resultBox ? resultBox.bottom + 24 : Number.NEGATIVE_INFINITY);
+        if (ft.side === undefined) {
+          const preferred: 1 | -1 = item.x <= width / 2 ? 1 : -1;
+          const trySide = (dir: 1 | -1) => {
+            const sx = clampLabelX(item.x + dir * (item.barHalfW + 8 + w / 2), w, width);
+            const blocked = [...bars, ...bubbles, ...placed].some((o) => overlaps(wholeBox(sx, startBase), o));
+            return { sx, blocked };
+          };
+          const first = trySide(preferred);
+          if (first.blocked) {
+            const otherDir: 1 | -1 = preferred === 1 ? -1 : 1;
+            const other = trySide(otherDir);
+            ft.side = other.blocked ? preferred : otherDir;
+          } else ft.side = preferred;
+        }
+        x = clampLabelX(item.x + ft.side * (item.barHalfW + 8 + w / 2), w, width);
+        let by = Math.max(28, healthTopY + 8 - t * 30);
+        if (resultBox) by = Math.max(by, resultBox.bottom + 24);
+        drawY = by;
+        placedBox = wholeBox(x, startBase);
+      } else {
+        let y = finalStart - t * 30;
+        if (resultBox && healthTopY === null && x + halfW > resultBox.lo && x - halfW < resultBox.hi) {
+          const floorBaseline = resultBox.bottom + 24;
+          if (finalStart >= floorBaseline) y = Math.max(y, floorBaseline);
+        }
+        drawY = Math.max(28, y);
+        placedBox = normalBox;
+      }
     }
+    placed.push(placedBox);
     ctx.globalAlpha = Math.min(1, 2 - t * 2);
     setFont(ctx, FLOAT_FONT);
     ctx.fillStyle = ft.color;
     outlined(ft.text, x, drawY);
   }
+  floatBoxes.push(...placed);
   ctx.restore();
 }
 export function drawParticles(now: number, dt: number) {

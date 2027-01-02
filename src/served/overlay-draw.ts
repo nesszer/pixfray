@@ -6,7 +6,15 @@ import type { DrawnPet, PetMotionOutput } from "./pet-motion.ts";
 import { steadyHead } from "./steady-head.ts";
 import { recoloredFrame, sweepRecolored } from "./recolor-cache.ts";
 import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
-import { bossShowing, bossStageJolt, drawBossBack, drawBossFront, drawBossThrows } from "./overlay-boss.ts";
+import {
+  bossNumberBoxes,
+  bossResultBox,
+  bossShowing,
+  bossStageJolt,
+  drawBossBack,
+  drawBossFront,
+  drawBossThrows,
+} from "./overlay-boss.ts";
 import { createDrawLoop, sceneIdle, setFont, textWidth } from "./overlay-frame.ts";
 import { FLASH_FILTER, ghostTrail, showWalk, singlePose, walkIndex } from "./overlay-motion.ts";
 import { drawPet, petSpotLayout } from "./pets.ts";
@@ -50,7 +58,15 @@ import {
   shakeOffset,
 } from "./overlay-fx.ts";
 import type { FloatItem } from "./overlay-fx.ts";
-import { fighterClearY, healthTop, NAME_FONT, overlaps, placeLabels, TITLE_FONT } from "./overlay-labels.ts";
+import {
+  fighterClearY,
+  healthTop,
+  NAME_FONT,
+  overlaps,
+  placeLabels,
+  TITLE_FONT,
+  winBannerBox,
+} from "./overlay-labels.ts";
 import type { Box, LabelItem } from "./overlay-labels.ts";
 import { barRoom, barWidthOf, duelQueues, liveAnnouncements } from "./overlay-duels.ts";
 import { duelZones, moveFighter } from "./overlay-move.ts";
@@ -548,6 +564,8 @@ function draw(now: number) {
       overheadLift: number;
     }[] = [],
     floats: FloatItem[] = [],
+    floatBanners: Box[] = [],
+    bubbleBanners: Box[] = [],
     wins: { fx: WinFx; x: number; y: number; s: number }[] = [];
   trail.draw(ctx, clock); // behind every fighter
   drawLootBack(clock);
@@ -660,15 +678,28 @@ function draw(now: number) {
       title,
       titleColor: champion ? CHAMPION_NAME : "#fde68a",
     });
-    if (p.winFx && clock - p.winFx.start < WIN_EFFECT_MS) wins.push({ fx: p.winFx, x: p.x, y, s });
-    else p.winFx = null;
+    let ribbonK: number | null = null;
+    if (p.winFx && clock - p.winFx.start < WIN_EFFECT_MS) {
+      wins.push({ fx: p.winFx, x: p.x, y, s });
+      if (p.winFx.id === "banner") {
+        ribbonK = (clock - p.winFx.start) / WIN_EFFECT_MS;
+        const banner = winBannerBox(p.x, y, s);
+        floatBanners.push(banner);
+        if (ribbonK <= 0.8) bubbleBanners.push(banner);
+      }
+    } else p.winFx = null;
     if (p.text && clock < p.bubbleUntil && !health) {
       if (p.shortFor !== p.text) {
         p.shortFor = p.text;
         p.short = truncateText(p.text, 38, "…"); // cut once per message, by whole characters
       }
       const w = Math.min(width, textWidth(ctx, SMALL_FONT, p.short) + 16);
-      const bubbleTop = overheadLift > 0 ? Math.max(4, y - s - 33 - overheadLift) : y - s - 33;
+      let bubbleTop = overheadLift > 0 ? Math.max(4, y - s - 33 - overheadLift) : y - s - 33;
+      if (ribbonK !== null) {
+        const lifted = y - 1.67 * s - 4 - BUBBLE_H;
+        const share = ribbonK <= 0.8 ? 1 : (1 - ribbonK) / 0.2;
+        bubbleTop = Math.max(4, bubbleTop + (Math.min(bubbleTop, lifted) - bubbleTop) * share);
+      }
       bubbles.push({ text: p.short, x: p.x, top: bubbleTop, w, until: p.bubbleUntil });
     }
   }
@@ -677,8 +708,15 @@ function draw(now: number) {
   drawImpacts(clock, dt);
   for (const w of wins) drawWinEffect(ctx, w.fx.id, w.x, w.y, w.s, (clock - w.fx.start) / WIN_EFFECT_MS, w.fx.seed);
   for (const hb of healthBars) drawHealthBar(hb.x, hb.y, hb.health, hb.s, hb.barWidth, hb.overheadLift);
-  const placedBubbles = drawLabels(labels, bubbles, bars);
-  drawFloatTexts(floats, [...bars, ...dice], placedBubbles, clock);
+  const placedBubbles = drawLabels(labels, bubbles, [...bars, ...bubbleBanners]);
+  drawFloatTexts(
+    floats,
+    [...bars, ...dice, ...floatBanners],
+    placedBubbles,
+    clock,
+    bossNumberBoxes(clock),
+    bossResultBox(clock),
+  );
   drawLootFront(clock);
   drawBossFront(clock);
   drawBanners(clock);

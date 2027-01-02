@@ -54,6 +54,11 @@ export type PlaceResult = {
   nextTagOrder: number;
 };
 
+/** The VICTORY ribbon's box: cosmetics.ts draws it centred at y - 1.5*s with tails on both sides. */
+export function winBannerBox(x: number, y: number, s: number): Box {
+  return { lo: x - 1.12 * s, hi: x + 1.12 * s, top: y - 1.67 * s, bottom: y - 1.29 * s };
+}
+
 /** The health bar's top: a pet overhead lifts it, never above y = 22. */
 export function healthTop(y: number, s: number, lift: number) {
   const rest = y - s - 20;

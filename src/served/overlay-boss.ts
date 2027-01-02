@@ -55,7 +55,7 @@ import {
 import { entranceFor } from "./overlay-boss-entrances.ts";
 import { drawSign, drawTimeoutText, drawWinText, layoutOf } from "./overlay-boss-paint.ts";
 import type { Metrics } from "./overlay-boss-paint.ts";
-export { drawBossBack, drawBossThrows } from "./overlay-boss-paint.ts";
+export { bossNumberBoxes, bossResultBox, drawBossBack, drawBossThrows } from "./overlay-boss-paint.ts";
 export { bossPlaceX, bossScale } from "./overlay-boss-rules.ts";
 
 export const FLOOR_Y = () => height - FLOOR;
@@ -97,7 +97,7 @@ type Throw = {
   swung: boolean;
   early: boolean;
 };
-type FloatLabel = { text: string; color: string; start: number; x: number; y: number };
+type FloatLabel = { text: string; color: string; start: number; x: number; y: number; lift?: number };
 type NameRow = { slot: number; text: string; start: number };
 type Splat = { x: number; y: number; vx: number; vy: number; born: number; life: number; color: string };
 type CoinFlight = { userId: string; pay: number; start: number; fromX: number; fromY: number };

@@ -1443,12 +1443,64 @@ test("bronze footsteps are a stepped quarter-round glow cut at the floor at 1000
       const bottom = yellow[yellow.length - 1];
       assert.ok(top && bottom, "yellow footstep ring has top and bottom rows");
       assert.ok(top.w <= 0.5 * bottom.w + 0.01, `yellow top row ${top.w} is at most half bottom ${bottom.w}`);
+      const lightLeft = Math.min(...rows.map((f) => Math.max(0, f.x)));
+      const lightRight = Math.max(...rows.map((f) => Math.min(stage.width, f.x + f.w)));
+      const lightTop = Math.min(...rows.map((f) => f.y));
+      const lightBottom = Math.max(...rows.map((f) => f.y + f.h));
+      assert.ok(lightRight - lightLeft <= 36 * c + 2 * c + 0.01, "footstep light is at most 36c + 2c wide on stage");
+      assert.ok(lightBottom - lightTop <= 30 * c + 0.01, "footstep light is at most 30c tall");
+      const peakAlpha = (color: string) => Math.max(...rows.filter((f) => f.color === color).map((f) => f.alpha));
+      assert.ok(
+        peakAlpha("#fde047") > peakAlpha("#fbbf24") && peakAlpha("#fbbf24") > peakAlpha("#f59e0b"),
+        "each inner footstep ring is drawn at a higher opacity than the ring outside it",
+      );
     }
   }
   stage.switches.overlayFx = false;
   drawnFills.length = 0;
   bossPropsExtra.drawBronzeHeat(floorY, 1000);
   assert.equal(drawnFills.length, 0, "no bronze footsteps with fx off");
+  resetBossTest();
+});
+
+test("bronze footsteps fade linearly over 400 ms", () => {
+  resetBossTest();
+  stage.resize();
+  const floorY = stage.height - stage.FLOOR;
+  const maxAlphaByColor = new Map<string, number>();
+  const times = [750, 950, 1050, 1150];
+  const recorded: Map<string, number>[] = [];
+  for (const t of times) {
+    drawnFills.length = 0;
+    bossPropsExtra.drawBronzeHeat(floorY, t);
+    if (t === 1150) {
+      assert.equal(drawnFills.length, 0, "fade is done at age 400 ms");
+      break;
+    }
+    assert.ok(drawnFills.length > 0, `bronze footsteps draw at ${t} ms`);
+    const byColor = new Map<string, number>();
+    for (const f of drawnFills) {
+      const prev = byColor.get(f.color);
+      if (prev === undefined || f.alpha > prev) byColor.set(f.color, f.alpha);
+    }
+    recorded.push(byColor);
+    for (const [color, alpha] of byColor) {
+      const prev = maxAlphaByColor.get(color);
+      if (prev === undefined || alpha > prev) maxAlphaByColor.set(color, alpha);
+    }
+  }
+  const [at0, at200, at300] = recorded;
+  assert.ok(at0 && at200 && at300, "three ages recorded");
+  let compared = 0;
+  for (const [color, alpha0] of at0) {
+    const alpha200 = at200.get(color);
+    const alpha300 = at300.get(color);
+    if (alpha200 === undefined || alpha300 === undefined) continue;
+    assert.ok(Math.abs(alpha200 - 0.5 * alpha0) <= 0.02, `alpha at age 200 is half of age 0 for ${color}`);
+    assert.ok(Math.abs(alpha300 - 0.25 * alpha0) <= 0.02, `alpha at age 300 is a quarter of age 0 for ${color}`);
+    compared++;
+  }
+  assert.ok(compared > 0, "at least one color compared across ages");
   resetBossTest();
 });
 

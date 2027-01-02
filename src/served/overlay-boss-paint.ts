@@ -1,7 +1,9 @@
 // The chat boss's painted pieces: the pixel tomato, the sign over the boss and its two ending lines. All take plain
 // values so overlay-boss.ts keeps the state and timeline.
 import { coin } from "./cosmetics.ts";
-import { outlined } from "./overlay-fx.ts";
+import { floatBoxes, outlined } from "./overlay-fx.ts";
+import { textWidth } from "./overlay-frame.ts";
+import type { Box } from "./overlay-labels.ts";
 import { FLASH_FILTER } from "./overlay-motion.ts";
 import { recoloredFrame } from "./recolor-cache.ts";
 import { sprites } from "./overlay-sprites.ts";
@@ -250,6 +252,49 @@ export function drawTomato(x: number, y: number, turn: number, cell: number) {
   ctx.restore();
 }
 
+const BOSS_NUMBER_FONT = "800 30px system-ui, sans-serif";
+const overlapsBox = (a: Box, b: Box) => a.lo < b.hi && a.hi > b.lo && a.top < b.bottom && a.bottom > b.top;
+
+/** Whole-life boxes of the boss damage numbers still on screen, lift included. */
+export function bossNumberBoxes(clock: number): Box[] {
+  const out: Box[] = [];
+  for (const l of bossLabels) {
+    if (clock - l.start >= NUMBER_LIFE_MS) continue;
+    const w = textWidth(ctx, BOSS_NUMBER_FONT, l.text);
+    const lift = l.lift ?? 0;
+    out.push({
+      lo: l.x - (w / 2 + 6),
+      hi: l.x + (w / 2 + 6),
+      top: l.y - lift - 40 - 26,
+      bottom: l.y - lift + 6,
+    });
+  }
+  return out;
+}
+
+/** The boss win banner's box (both lines) for the whole win phase, or null when it is not showing. */
+export function bossResultBox(clock: number): Box | null {
+  void clock;
+  const b = boss;
+  const top = b?.result?.top;
+  if (!b || b.phase !== "win" || !top) return null;
+  const title = `${b.name} is down`;
+  const sub = `Top hitter: ${top.name}, ${Math.round(top.damage)} damage`;
+  const titleW = textWidth(ctx, "900 44px system-ui, sans-serif", title);
+  const subW = textWidth(ctx, "800 26px system-ui, sans-serif", sub);
+  const maxW = Math.max(titleW, subW);
+  const m = layoutOf(b);
+  const centerX = bossPlaceX(m.cellW, m.scale, width);
+  const cx = Math.max(16 + maxW / 2, Math.min(width - 16 - maxW / 2, centerX));
+  const bossTop = FLOOR_Y() - m.bodyH;
+  return {
+    lo: cx - (maxW / 2 + 8),
+    hi: cx + (maxW / 2 + 8),
+    top: bossTop + 8 - 42,
+    bottom: bossTop + 8 + 36 + 10,
+  };
+}
+
 /** Tomatoes in flight, bossSplats, damage numbers, off-stage name rows and win bossCoins: over the fighters, under nameplates. */
 export function drawBossThrows(clock: number) {
   step(clock);
@@ -300,15 +345,31 @@ export function drawBossThrows(clock: number) {
   for (const l of bossLabels) {
     const age = clock - l.start;
     if (age >= NUMBER_LIFE_MS) continue;
+    if (l.lift === undefined) {
+      const w = textWidth(ctx, BOSS_NUMBER_FONT, l.text);
+      let lift = 0;
+      for (let i = 0; i < 4; i++) {
+        const box: Box = {
+          lo: l.x - (w / 2 + 6),
+          hi: l.x + (w / 2 + 6),
+          top: l.y - lift - 40 - 26,
+          bottom: l.y - lift + 6,
+        };
+        const hits = floatBoxes.filter((o) => overlapsBox(box, o));
+        if (!hits.length) break;
+        lift = Math.max(lift, l.y + 10 - Math.min(...hits.map((h) => h.top)));
+      }
+      l.lift = lift;
+    }
     const rise = 40 * (age / NUMBER_LIFE_MS);
     const alpha = age > NUMBER_LIFE_MS - 300 ? (NUMBER_LIFE_MS - age) / 300 : 1;
     ctx.save();
     ctx.globalAlpha *= alpha;
-    ctx.font = "800 30px system-ui, sans-serif";
+    ctx.font = BOSS_NUMBER_FONT;
     ctx.lineWidth = 5;
     ctx.textAlign = "center";
     ctx.fillStyle = l.color;
-    outlined(l.text, Math.round(l.x), Math.round(l.y - rise));
+    outlined(l.text, Math.round(l.x), Math.round(l.y - l.lift - rise));
     ctx.restore();
   }
   const rightX = Math.round(bx - m.bodyW / 2 - 16);

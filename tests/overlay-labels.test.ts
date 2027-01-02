@@ -9,6 +9,7 @@ import {
   overlaps,
   placeLabels,
   TITLE_FONT,
+  winBannerBox,
 } from "../src/served/overlay-labels.ts";
 import type { Box, LabelItem } from "../src/served/overlay-labels.ts";
 
@@ -610,4 +611,262 @@ test("floating text outline uses a round line join", () => {
   const outline = ops.find((o) => o.kind === "strokeText" && o.text === "MISS");
   assert.ok(outline, "floating text outline draws");
   assert.equal(outline.lineJoin, "round", "floating text outline line join is round");
+});
+
+const bossMod = await import("../src/served/overlay-boss.ts");
+
+const clearAll = () => {
+  bossMod.clearBoss();
+  stage.players.clear();
+  stage.arena.duels = [];
+  stage.arena.championId = "";
+  stage.switches.overlayShown = true;
+  stage.switches.overlayFx = true;
+  fx.clearEffects();
+};
+
+const spawnWinner = (key: string, base: number, withPet: boolean) => {
+  const p = stage.spawn("k-" + key, {
+    userId: key,
+    label: "Winner",
+    x: 960,
+    lastSeen: base + 1_000_000,
+    holdUntil: base + 1_000_000,
+    color: "#a78bfa",
+    avatar: "none",
+    renderAvatar: "none",
+    ...(withPet ? { pet: "cat", petSpots: ["head"] } : {}),
+  });
+  assert.ok(p, "winner spawns");
+  return p;
+};
+
+test("VICTORY ribbon lifts the winner's bubble clear of it at k 0.2, 0.5 and 0.79", () => {
+  for (const withPet of [false, true]) {
+    clearAll();
+    const base = 7_000_000 + (withPet ? 50_000 : 0);
+    fakeClock = base - 100;
+    const p = spawnWinner("bubble" + (withPet ? "pet" : "plain"), base, withPet);
+    p.text = "gg wp";
+    p.bubbleUntil = base + 10_000;
+    p.winFx = { id: "banner", start: base, seed: 1 };
+    for (const k of [0.2, 0.5, 0.79]) {
+      const list = frame(base + k * 3000);
+      const bubbleOp = list.find((o) => o.kind === "fillRect" && o.fillStyle === "rgba(18,18,26,.88)");
+      const victory = list.find((o) => o.kind === "fillText" && o.text === "VICTORY");
+      assert.ok(bubbleOp && victory, `bubble and ribbon draw at k ${k} (pet ${withPet})`);
+      const bubble: Box = {
+        lo: bubbleOp.x ?? 0,
+        hi: (bubbleOp.x ?? 0) + (bubbleOp.w ?? 0),
+        top: bubbleOp.y ?? 0,
+        bottom: (bubbleOp.y ?? 0) + (bubbleOp.h ?? 0),
+      };
+      const s = stage.size * (p.grow || 1);
+      const y = stage.height - stage.FLOOR + p.y;
+      const ribbon = winBannerBox(p.x, y, s);
+      assert.equal(overlaps(bubble, ribbon), false, `bubble clears ribbon at k ${k} (pet ${withPet})`);
+    }
+  }
+});
+
+test("Elo text on the ribbon winner clears both the ribbon and its lifted bubble through the rise", () => {
+  clearAll();
+  const base = 7_200_000;
+  fakeClock = base - 100;
+  const p = spawnWinner("elo", base, false);
+  p.text = "gg wp";
+  p.bubbleUntil = base + 10_000;
+  p.winFx = { id: "banner", start: base, seed: 1 };
+  p.floatText = { text: "+17 Elo", color: "#fde047", life: 1200, until: base + 1200 };
+  for (const dt of [0, 600, 1180]) {
+    const list = frame(base + dt);
+    const textOp = list.find((o) => o.kind === "fillText" && o.text === "+17 Elo");
+    const bubbleOp = list.find((o) => o.kind === "fillRect" && o.fillStyle === "rgba(18,18,26,.88)");
+    assert.ok(textOp && bubbleOp, `Elo text and bubble draw at ${dt} ms`);
+    const s = stage.size * (p.grow || 1);
+    const y = stage.height - stage.FLOOR + p.y;
+    const ribbon = winBannerBox(p.x, y, s);
+    const w = "+17 Elo".length * 28 * 0.55;
+    const textBox: Box = {
+      lo: (textOp.x ?? 0) - (w / 2 + 4),
+      hi: (textOp.x ?? 0) + (w / 2 + 4),
+      top: (textOp.y ?? 0) - 22,
+      bottom: (textOp.y ?? 0) + 4,
+    };
+    const bubble: Box = {
+      lo: bubbleOp.x ?? 0,
+      hi: (bubbleOp.x ?? 0) + (bubbleOp.w ?? 0),
+      top: bubbleOp.y ?? 0,
+      bottom: (bubbleOp.y ?? 0) + (bubbleOp.h ?? 0),
+    };
+    assert.equal(overlaps(textBox, ribbon), false, `Elo text clears ribbon at ${dt} ms`);
+    assert.equal(overlaps(textBox, bubble), false, `Elo text clears bubble at ${dt} ms`);
+  }
+});
+
+test("boss damage numbers and floating text yield to each other whichever arrives first", () => {
+  // Boss number first: a new MISS starts clear of it.
+  clearAll();
+  let base = 7_400_000;
+  fakeClock = base - 100;
+  const p1 = spawnWinner("bossfirst", base, false);
+  bossMod.acceptBoss(
+    {
+      openedAt: base - 20_000,
+      closesAt: base + 60_000,
+      bossId: "golem",
+      name: "Golem",
+      hp: 100,
+      maxHp: 100,
+    },
+    base - 100,
+  );
+  bossMod.bossLabels.push({ text: "-42", color: "#ffffff", start: base, x: 960, y: 900 });
+  frame(base);
+  p1.floatText = { text: "MISS", color: "#ffffff", life: 1200, until: base + 1200 };
+  let list = frame(base + 16);
+  let missOp = list.find((o) => o.kind === "fillText" && o.text === "MISS");
+  assert.ok(missOp, "MISS draws after the boss number");
+  const missBox = (op: Op): Box => {
+    const w = "MISS".length * 28 * 0.55;
+    return {
+      lo: (op.x ?? 0) - (w / 2 + 4),
+      hi: (op.x ?? 0) + (w / 2 + 4),
+      top: (op.y ?? 0) - 22,
+      bottom: (op.y ?? 0) + 4,
+    };
+  };
+  const firstBossBoxes = bossMod.bossNumberBoxes(base + 16);
+  assert.ok(firstBossBoxes.length === 1, "boss number box exists");
+  assert.equal(
+    overlaps(missBox(missOp), firstBossBoxes[0] ?? { lo: 0, hi: 0, top: 0, bottom: 0 }),
+    false,
+    "MISS starts clear of the existing boss number",
+  );
+
+  // Boss number second: it lifts clear of the MISS, which keeps its own path.
+  clearAll();
+  base = 7_500_000;
+  fakeClock = base - 100;
+  const p2 = spawnWinner("textfirst", base, false);
+  frame(base);
+  p2.floatText = { text: "MISS", color: "#ffffff", life: 1200, until: base + 1200 };
+  frame(base + 16);
+  bossMod.acceptBoss(
+    {
+      openedAt: base - 20_000,
+      closesAt: base + 60_000,
+      bossId: "golem",
+      name: "Golem",
+      hp: 100,
+      maxHp: 100,
+    },
+    base - 100,
+  );
+  bossMod.bossLabels.push({ text: "-42", color: "#ffffff", start: base + 32, x: 960, y: 900 });
+  list = frame(base + 32);
+  missOp = list.find((o) => o.kind === "fillText" && o.text === "MISS");
+  assert.ok(missOp, "MISS still draws");
+  const clearY = fighterClearY(stage.height - stage.FLOOR, stage.size, 0, false, null);
+  const expected = Math.max(28, clearY - 6 - (32 / 1200) * 30);
+  assert.ok(Math.abs((missOp.y ?? 0) - expected) <= 0.01, "MISS keeps its own path when a boss number arrives");
+  const secondBossBoxes = bossMod.bossNumberBoxes(base + 32);
+  assert.ok(secondBossBoxes.length === 1, "boss number box exists after it arrives");
+  assert.equal(
+    overlaps(missBox(missOp), secondBossBoxes[0] ?? { lo: 0, hi: 0, top: 0, bottom: 0 }),
+    false,
+    "arriving boss number clears the MISS",
+  );
+  // Old float boxes clear when no floating text is drawn.
+  delete p2.floatText;
+  frame(base + 40);
+  assert.equal(fx.floatBoxes.length, 0, "float boxes clear when no text is on screen");
+});
+
+test("with a result box over a bar and a pet above, +$10 sits beside the bar, clears both, and keeps its side", () => {
+  clearAll();
+  const base = 7_600_000;
+  fakeClock = base;
+  bossMod.acceptBoss(
+    {
+      openedAt: base - 20_000,
+      closesAt: base + 60_000,
+      bossId: "golem",
+      name: "Golem",
+      hp: 100,
+      maxHp: 100,
+    },
+    base - 100,
+  );
+  bossMod.acceptBoss(
+    {
+      openedAt: base - 20_000,
+      closesAt: base + 60_000,
+      bossId: "golem",
+      name: "Golem",
+      hp: 0,
+      maxHp: 100,
+      result: { won: true, hitters: 1, top: { userId: "u", name: "Hero", damage: 42 }, pay: 0, paid: [] },
+    },
+    base,
+  );
+  frame(base);
+  const resultBox = bossMod.bossResultBox(base);
+  assert.ok(resultBox, "boss result box exists for the whole win phase");
+  const y = 950,
+    s = 90,
+    lift = 64;
+  const healthTopY = healthTop(y, s, lift);
+  const clearY = fighterClearY(y, s, lift, true, null);
+  const barHalfW = 30;
+  const bar: Box = {
+    lo: 1536 - barHalfW - 4,
+    hi: 1536 + barHalfW + 4,
+    top: healthTopY - 20,
+    bottom: healthTopY + 12,
+  };
+  const ft: { text: string; color: string; life: number; until: number; side?: 1 | -1 } = {
+    text: "+$10",
+    color: "#fde047",
+    life: 1200,
+    until: base + 1200,
+  };
+  const item = { ft, x: 1536, clearY, healthTopY, barHalfW };
+  let sideX: number | undefined;
+  for (const dt of [0, 600, 1180]) {
+    ops.length = 0;
+    fx.drawFloatTexts([item], [bar], [], base + dt, [], resultBox);
+    const op = ops.find((o) => o.kind === "fillText" && o.text === "+$10");
+    assert.ok(op, `+$10 draws at ${dt} ms`);
+    const w = "+$10".length * 28 * 0.55;
+    const box: Box = {
+      lo: (op.x ?? 0) - (w / 2 + 4),
+      hi: (op.x ?? 0) + (w / 2 + 4),
+      top: (op.y ?? 0) - 22,
+      bottom: (op.y ?? 0) + 4,
+    };
+    assert.equal(overlaps(box, resultBox), false, `+$10 clears the result box at ${dt} ms`);
+    assert.equal(overlaps(box, bar), false, `+$10 clears the health bar at ${dt} ms`);
+    assert.ok((op.y ?? 0) >= resultBox.bottom + 22, "drawn baseline stays below the result box top limit");
+    if (sideX === undefined) sideX = op.x;
+    else assert.equal(op.x, sideX, "the text keeps its chosen side for its whole life");
+  }
+  assert.ok(ft.side === -1, "text picks the side facing the middle of the stage");
+  assert.ok(sideX !== undefined && sideX < 1536, "+$10 sits to the left of the bar");
+});
+
+test("with no ribbon, boss number or result box, floating text positions are unchanged", () => {
+  const clearY = fighterClearY(900, 60, 0, false, null);
+  const ft = { text: "MISS", color: "#ffffff", life: 1200, until: now0 + 1200 };
+  const item = { ft, x: 960, clearY, healthTopY: null, barHalfW: 0 };
+  for (const t of [0, 600, 1180]) {
+    ops.length = 0;
+    fx.drawFloatTexts([item], [], [], now0 + t);
+    const op = ops.find((o) => o.kind === "fillText" && o.text === "MISS");
+    assert.ok(op, "MISS draws");
+    const w = "MISS".length * 28 * 0.55;
+    assert.equal(op.x, clampLabelX(960, w, WIDTH), "x unchanged");
+    const expected = Math.max(28, clearY - 6 - (t / 1200) * 30);
+    assert.ok(Math.abs((op.y ?? 0) - expected) <= 0.01, "y unchanged");
+  }
 });
