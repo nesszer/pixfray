@@ -34,7 +34,7 @@ Step-by-step guide: [docs/STREAMER_SETUP.md](docs/STREAMER_SETUP.md).
 | `!wallet` / `!pay @name 10` | Your PixFray dollars, and sending some |
 | `!fray` | A link to make your fighter, or to the one you have |
 | `!boss` | Broadcaster or mod, live stream only: bring a chat boss to the stream |
-| `!hit` | Hit the chat boss (5 hits each, 4 s apart; no reply) |
+| `!hit` | Join the fight against the chat boss; your fighter keeps attacking (no reply) |
 | `!new` | The newest PixFray release and a link to the changelog |
 
 `!changelog` and `!top` still work with a rename hint. `!pet`, `!stats`, `!look` and `!elo` are retired

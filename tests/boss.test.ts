@@ -7,8 +7,9 @@ import {
   BOSS_DMG_MAX,
   BOSS_DMG_MIN,
   BOSS_HP_PER_HITTER,
-  BOSS_HIT_COOLDOWN_MS,
-  BOSS_HIT_MAX,
+  BOSS_DOWN_MS,
+  BOSS_RAGE_SHARE,
+  BOSS_ROUND_MS,
   BOSS_MAX_HITTERS,
   BOSS_MAX_PER_DAY,
   BOSS_MIN_HITTERS,
@@ -22,6 +23,8 @@ import {
   bossMaxHp,
   bossOpenText,
   bossRuns,
+  bossStrikes,
+  bossTargets,
   pickBoss,
   rollBossDamage,
   utcDay,
@@ -41,8 +44,9 @@ test("boss constants and the six catalog bosses", () => {
   );
   assert.deepEqual(
     [
-      BOSS_HIT_MAX,
-      BOSS_HIT_COOLDOWN_MS,
+      BOSS_ROUND_MS,
+      BOSS_DOWN_MS,
+      BOSS_RAGE_SHARE,
       BOSS_DMG_MIN,
       BOSS_DMG_MAX,
       BOSS_HP_PER_HITTER,
@@ -53,21 +57,84 @@ test("boss constants and the six catalog bosses", () => {
       BOSS_TITLE_LABEL,
       BOSS_PAID_CAP,
     ],
-    [5, 4000, 10, 30, 70, 3, 100, 5, "slayer", "Boss Slayer", 100],
+    [4000, 7500, 0.3, 10, 30, 220, 2, 100, 5, "slayer", "Boss Slayer", 100],
   );
 });
 
-test("bossMaxHp: 70 per distinct hitter, clamped to 3..100 hitters (3 when none before)", () => {
-  assert.equal(bossMaxHp(0), 210, "no last fight: 3 hitters");
-  assert.equal(bossMaxHp(-4), 210);
-  assert.equal(bossMaxHp(1), 210);
-  assert.equal(bossMaxHp(2.9), 210);
-  assert.equal(bossMaxHp(3), 210);
-  assert.equal(bossMaxHp(4), 280);
-  assert.equal(bossMaxHp(4.9), 280);
-  assert.equal(bossMaxHp(100), 7000);
-  assert.equal(bossMaxHp(150), 7000, "clamped at 100");
-  assert.equal(bossMaxHp(Number.NaN), 210, "NaN reads as none");
+test("bossMaxHp: 220 per distinct hitter for 90 s, clamped to 2..100 hitters, scaled to the fight's length", () => {
+  for (const [hitters, hp] of [
+    [0, 440],
+    [-4, 440],
+    [1, 440],
+    [2.9, 440],
+    [3, 660],
+    [4.9, 880],
+    [100, 22_000],
+    [150, 22_000],
+    [Number.NaN, 440],
+  ] as const)
+    assert.equal(bossMaxHp(hitters), hp, "hitters " + hitters);
+  assert.equal(bossMaxHp(3, 45), 330, "half the time, half the health");
+  assert.equal(bossMaxHp(3, 180), 1320);
+});
+
+test("the boss strikes every 2nd round, every round under 30% health, never once beaten", () => {
+  assert.deepEqual(
+    [1, 2, 3, 4].map((n) => bossStrikes(n, 300, 400)),
+    [false, true, false, true],
+  );
+  assert.equal(bossStrikes(1, 119, 400), true, "raging");
+  assert.equal(bossStrikes(1, 120, 400), false, "30% is not under 30%");
+  assert.equal(bossStrikes(2, 0, 400), false, "beaten");
+});
+
+test("a strike takes a quarter of the fighters, at least 1, from those standing, nobody twice", () => {
+  const ids = Array.from({ length: 10 }, (_, i) => "u" + i);
+  for (const r of [0, 0.5, 0.999999]) {
+    const hit = bossTargets(ids, 10, () => r);
+    assert.equal(hit.length, 2);
+    assert.equal(new Set(hit).size, 2);
+  }
+  assert.equal(bossTargets(ids.slice(0, 1), 8, () => 0).length, 1, "only one left standing");
+  assert.equal(bossTargets(["a"], 1, () => 0).length, 1, "a lone fighter can be struck");
+  assert.deepEqual(
+    bossTargets([], 8, () => 0),
+    [],
+  );
+});
+
+// The server's rounds with these rules, as room-boss.ts postBossRound plays them: seconds to win, or null.
+function playOut(fighters: number, maxHp: number, rand: () => number): number | null {
+  const down = new Map<string, number>();
+  const ids = Array.from({ length: fighters }, (_, i) => "f" + i);
+  let hp = maxHp;
+  ids.forEach(() => (hp -= rollBossDamage(rand)));
+  for (let n = 1, now = BOSS_ROUND_MS; now < 90_000; n++, now += BOSS_ROUND_MS) {
+    const standing = ids.filter((id) => (down.get(id) ?? 0) <= now);
+    standing.forEach(() => (hp -= rollBossDamage(rand)));
+    if (hp <= 0) return now / 1000;
+    if (bossStrikes(n, hp, maxHp))
+      for (const id of bossTargets(standing, fighters, rand)) down.set(id, now + BOSS_DOWN_MS);
+  }
+  return null;
+}
+
+test("balance: a crowd the size of the last one wins with time to spare, half of it usually can't", () => {
+  let s = 7;
+  const rand = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (const crowd of [3, 5, 10, 40]) {
+    const same = Array.from({ length: 200 }, () => playOut(crowd, bossMaxHp(crowd), rand));
+    const wins = same.filter((x) => x !== null);
+    const mean = wins.reduce((a, x) => a + x, 0) / Math.max(1, wins.length);
+    assert.ok(wins.length >= 190, `${crowd} fighters win ${wins.length} of 200`);
+    assert.ok(mean >= 35 && mean <= 75, `${crowd} fighters take ${Math.round(mean)} s`);
+    const half = Array.from({ length: 200 }, () => playOut(Math.floor(crowd / 2), bossMaxHp(crowd), rand));
+    assert.ok(half.filter((x) => x !== null).length <= 100, `half of ${crowd} mostly lose`);
+  }
+  const pair = Array.from({ length: 200 }, () => playOut(2, bossMaxHp(0), rand)).filter((x) => x !== null).length;
+  const solo = Array.from({ length: 200 }, () => playOut(1, bossMaxHp(0), rand)).filter((x) => x !== null).length;
+  assert.ok(pair >= 120, `two win a first boss ${pair} of 200`);
+  assert.ok(solo <= 20, `one alone wins ${solo} of 200`);
 });
 
 test("rollBossDamage: a whole number from 10 to 30", () => {
@@ -146,14 +213,14 @@ test("utcDay: UTC midnight starts a new day", () => {
 test("bossOpenText: full and compact lines, no exclamation marks", () => {
   assert.equal(
     bossOpenText("Frost Dragon", 90),
-    "Frost Dragon is on stream. Everyone type !hit to beat it in 90 seconds. You get 5 hits each, 4 seconds apart.",
+    "Frost Dragon is on stream. Type !hit once and your fighter keeps attacking. Beat it in 90 seconds, and watch out: it hits back.",
   );
   assert.equal(
     bossOpenText("Golem", 45),
-    "Golem is on stream. Everyone type !hit to beat it in 45 seconds. You get 5 hits each, 4 seconds apart.",
+    "Golem is on stream. Type !hit once and your fighter keeps attacking. Beat it in 45 seconds, and watch out: it hits back.",
   );
-  assert.equal(bossOpenText("Golem", 90, true), "Golem is here. Type !hit (90 s)");
-  assert.equal(bossOpenText("Golem", 30, true), "Golem is here. Type !hit (30 s)");
+  assert.equal(bossOpenText("Golem", 90, true), "Golem is here. Type !hit once to fight (90 s)");
+  assert.equal(bossOpenText("Golem", 30, true), "Golem is here. Type !hit once to fight (30 s)");
   for (const line of [bossOpenText("Golem", 90), bossOpenText("Golem", 90, true)])
     assert.equal(line.replaceAll("!hit", "").includes("!"), false, "no exclamation mark");
 });

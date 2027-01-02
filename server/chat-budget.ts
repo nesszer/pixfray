@@ -27,7 +27,7 @@ type Chatter = { minute: number; inMinute: number; hour: number; inHour: number 
 const chatters = new WeakMap<ChannelRoom, Map<string, Chatter>>();
 
 /** Whether this chat message is a command the room would act on. Anything else needs no durable record. A !hit that
- * can't count (no boss open, 5 hits used, still inside the 4 s) is plain chat, checked before admitCommand. */
+ * can't count (no boss open, or already in the fight) is plain chat, checked before admitCommand. */
 export function isCommand(room: ChannelRoom, channel: string, msg: BotMessage, now = Date.now()): boolean {
   const text = msg.event?.message?.text;
   const platform = channelPlatform(channel) ?? "twitch";
