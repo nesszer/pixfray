@@ -378,7 +378,8 @@ Between snapshots the server may also send a looks push (`lookChanged` / `flushL
 
 ```
 Looks = {type:"looks", looks:{[login]: Look|null}, reset?:true}
-Look  = the /api/looks fields, with hidden duel results masked the same way
+Look  = the /api/looks fields, with hidden duel results masked the same way; empty string fields and empty lists
+        are left out of a push (the overlay reads an absent field as empty), while /api/looks still sends every field
 ```
 
 It goes out once per turn of the event loop after any write to a saved fighter (website save, duel result, approved or
