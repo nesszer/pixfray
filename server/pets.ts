@@ -90,6 +90,20 @@ export const PETS: BuiltinPet[] = [
   { id: "bear", label: "Bear", tier: "epic", stat: "guard", stat2: "power" },
   { id: "dragon", label: "Dragon", tier: "legendary", stat: "power" },
   { id: "phoenix", label: "Phoenix", tier: "legendary", stat: "luck" },
+  { id: "snail", label: "Snail", tier: "common", stat: "guard" },
+  { id: "bee", label: "Bee", tier: "common", stat: "power" },
+  { id: "crab", label: "Crab", tier: "common", stat: "luck" },
+  { id: "raccoon", label: "Raccoon", tier: "uncommon", stat: "luck" },
+  { id: "hedgehog", label: "Hedgehog", tier: "uncommon", stat: "guard" },
+  { id: "penguin", label: "Penguin", tier: "uncommon", stat: "power" },
+  { id: "koala", label: "Koala", tier: "rare", stat: "luck" },
+  { id: "panda", label: "Panda", tier: "rare", stat: "guard" },
+  { id: "octopus", label: "Octopus", tier: "rare", stat: "power" },
+  { id: "elephant", label: "Elephant", tier: "epic", stat: "guard", stat2: "power" },
+  { id: "scorpion", label: "Scorpion", tier: "epic", stat: "power", stat2: "luck" },
+  { id: "walrus", label: "Walrus", tier: "epic", stat: "guard", stat2: "luck" },
+  { id: "unicorn", label: "Unicorn", tier: "legendary", stat: "power" },
+  { id: "griffin", label: "Griffin", tier: "legendary", stat: "luck" },
 ];
 const BUILTIN = new Map(PETS.map((p) => [p.id, p]));
 
