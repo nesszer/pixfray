@@ -109,6 +109,19 @@ const MOVING = 0,
   HIDDEN = 2;
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
 
+/**
+ * Marks floats start..end of a buffer to be sent. Three sends and clears the ranges only when the mesh is drawn, so a
+ * hidden mesh keeps one range that grows, not a list that does.
+ */
+export function growRange(attr: THREE.BufferAttribute, start: number, end: number): void {
+  for (const r of attr.updateRanges) {
+    start = Math.min(start, r.start);
+    end = Math.max(end, r.start + r.count);
+  }
+  attr.clearUpdateRanges();
+  attr.addUpdateRange(start, end - start);
+}
+
 export class VoxelFighter {
   declare size: number;
   declare height: number;
@@ -350,8 +363,7 @@ export class VoxelFighter {
     this.settling = moving;
     if (wrote) {
       const attr = this.mesh.instanceMatrix;
-      // ranges add up until three uploads and clears them, so two updates before one draw both go out
-      attr.addUpdateRange(lo * 16, (hi - lo + 1) * 16);
+      growRange(attr, lo * 16, (hi + 1) * 16);
       attr.needsUpdate = true;
     }
     this.mesh.visible = t > 0;

@@ -150,7 +150,7 @@ test("only the changed span of cubes is sent, and the sent ranges rebuild the fu
   f.hurtAt = { x: -0.05, y: 0.8 };
   f.hurt = 0.2;
   f.update(1);
-  assert.ok(attr.updateRanges.length >= 2, "both ranges kept");
+  assert.equal(attr.updateRanges.length, 1, "one range that covers both, so a hidden mesh never collects a list");
   draw(attr, sent);
   assert.ok(sent.version > sentBefore);
   assert.deepEqual(sent.copy, attr.array);

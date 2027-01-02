@@ -1,6 +1,7 @@
 // The loose parts of the 3D arena on /start: flying cubes, the slash, the shockwave, the loot chest and the raid's trails.
 // src/start-scene.ts moves them. Every `!` below reads an index inside a list this file filled.
 import * as THREE from "three";
+import { growRange } from "./intro/voxels.ts";
 import { glow } from "./intro/world.ts";
 
 export const clamp = (x: number) => Math.min(1, Math.max(0, x));
@@ -106,8 +107,7 @@ export function buildCubes(max: number, shadows: boolean) {
     }
     if (hi >= 0) {
       const attr = mesh.instanceMatrix;
-      // ranges add up until three uploads and clears them, so two moves before one draw both go out
-      attr.addUpdateRange(lo * 16, (hi - lo + 1) * 16);
+      growRange(attr, lo * 16, (hi + 1) * 16);
       attr.needsUpdate = true;
     }
   }

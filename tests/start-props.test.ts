@@ -93,7 +93,7 @@ test("sent ranges rebuild the full buffer after many mixed steps", () => {
   cubes.move(0.02);
   cubes.toss(point(1, 1, 0), [0, 1, 0], 0.08, 2, tint);
   cubes.move(0.02);
-  assert.ok(attr.updateRanges.length >= 2, "both ranges kept");
+  assert.equal(attr.updateRanges.length, 1, "one range that covers both, so a hidden mesh never collects a list");
   drawNow();
   assert.deepEqual(sent.copy, attr.array);
 });
