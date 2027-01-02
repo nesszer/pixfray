@@ -1,0 +1,20 @@
+// Keys naming the parts of a fighter look: the body and each pet slot, so src/fighter3d.ts can keep built cubes
+// while only another part changes. Kept apart from ui.ts so unit tests can load them without a page.
+export function bodyLookKey(x: {
+  id: string;
+  url: string;
+  hat: string;
+  recolor?: string | undefined;
+  accessory?: string | undefined;
+  hats: boolean;
+  cosmetics: boolean;
+}): string {
+  return [x.id, x.url, x.hat, x.recolor, x.accessory, x.hats, x.cosmetics].join(":");
+}
+export function petLookKey(
+  pet: { id?: string | undefined; tier?: unknown; url?: string | undefined },
+  x: { petColor?: string | undefined; pets: boolean; ready: boolean },
+): string {
+  // an uploaded pet with no picture yet draws nothing: readiness in the key lets the stage rebuild once it arrives
+  return [pet.id, String(pet.tier), x.petColor, x.pets, pet.url ?? "", x.ready].join(":");
+}

@@ -8,6 +8,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { sampleSprite, VoxelFighter, type VoxelOptions } from "./intro/voxels.ts";
+import { PartCache } from "./part-cache.ts";
 import {
   addNightLights,
   bakeNightEnv,
@@ -26,9 +27,11 @@ const DUEL_X = 1.2; // the viewer's fighter stands at -DUEL_X and the rival at +
 const PAIR_SPAN = 4.6; // world width both fighters and their lunges need on screen: the camera pulls back on a narrow card to fit it
 const TURN_TO_FACE = 0.4; // radians each fighter turns toward the other in the duel stance (the home page's pose)
 
-// look: ui.ts composeLook() — the idle frame and the pets drawn flat, plus the key that names the whole look
+// look: ui.ts composeLook() — the idle frame and the pets drawn flat, plus keys for the whole look and each part
 export interface Look {
   key: string;
+  bodyKey?: string; // names just the body look, so a pet or hat change can keep the body
+  petKeys?: string[]; // names each pet slot's look
   body: HTMLCanvasElement;
   frameH: number;
   pet: HTMLCanvasElement | null; // the lead pet, for a caller that draws one (src/voxthumb.ts)
@@ -51,6 +54,7 @@ export type Fighter3D = {
   duel: (seconds: number | null) => void; // seconds into the duel, or null to stand alone
   memory: () => { geometries: number; textures: number; leaving: number; rivalsLeaving: number; slow: boolean }; // renderer counts and exits still running, for the disposal test
   screen: () => { kai: ScreenBox | null; rival: ScreenBox | null }; // where each fighter's box lands on the canvas, for the overlap test
+  dispose: () => void; // stops drawing and frees every buffer, including cached and walking-off fighters
 };
 
 export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?: number } = {}): Fighter3D {
@@ -77,15 +81,16 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
   let camZ = 0; // eased camera distance: the card pulls back when a rival joins
   const sky = buildSky();
   scene.add(sky);
-  bakeNightEnv(renderer, scene);
-  addNightLights(scene, {
+  const envTarget = bakeNightEnv(renderer, scene);
+  const lights = addNightLights(scene, {
     hemi: 0.55,
     cool: 0.55,
     key: 1.6,
     rim: 1.1,
     shadowMap: 1024,
     shadowBox: { left: -2.5, right: 2.5, top: 3.5, bottom: -1 },
-  }).key.castShadow = true;
+  });
+  lights.key.castShadow = true;
   const island = buildIsland({ shadows: true });
   scene.add(island);
   const lanterns = buildLanterns();
@@ -108,6 +113,8 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
   let fighter: VoxelFighter | null = null,
     pets: VoxelFighter[] = [],
     lookKey = "",
+    fighterKey = "",
+    petKeys: string[] = [],
     builtAt = 0,
     buildMs = 1100;
   let wokeAt = performance.now(),
@@ -118,6 +125,7 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     hover: PointerEvent | null = null,
     visible = true,
     slow = false,
+    disposed = false,
     dirty = true,
     raf = 0,
     last = 0;
@@ -132,7 +140,41 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
   }
   // a swapped-out look bursts apart while the new one gathers in through it, so the stage is never empty
   const OUT = 460,
-    leaving: { f: VoxelFighter; at: number; rival?: boolean }[] = [];
+    leaving: { f: VoxelFighter; at: number; key?: string; rival?: boolean }[] = [];
+  // Built parts kept to bring back on the next look; the oldest is disposed past this many, so memory stays capped.
+  const cache = new PartCache<VoxelFighter>(4);
+  // Keys include the role, pet slot and small-screen size because the cubes built depend on each.
+  const partKey = (role: string, key: string, small: boolean) => role + ":" + key + (small ? ":s" : ":l");
+  // A reused part starts over: gather in from scattered cubes as a freshly built one does, with no old cursor or damage.
+  function restart(f: VoxelFighter) {
+    f.pointer = null;
+    f.settling = false;
+    f.hurt = 0;
+    f.hurtDone = 0;
+    f.hurtAt.x = 0;
+    f.hurtAt.y = 0;
+    f.group.position.set(0, 0, 0);
+    f.group.rotation.z = 0;
+    f.update(0, true);
+  }
+  function take(key: string): VoxelFighter | null {
+    const f = cache.get(key);
+    if (f) {
+      restart(f);
+      return f;
+    }
+    const i = leaving.findIndex((l) => !l.rival && l.key === key);
+    if (i >= 0) {
+      const f = leaving.splice(i, 1)[0]!.f; // in range: findIndex returned an index inside leaving
+      restart(f);
+      return f;
+    }
+    return null;
+  }
+  function keep(f: VoxelFighter, key: string) {
+    f.group.removeFromParent();
+    cache.put(key, f);
+  }
 
   function set(look: Look | null | undefined) {
     if (!look || look.key === lookKey) return;
@@ -141,27 +183,56 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     // a rival still walking off keeps its exit: a look swapped in mid-exit must not make it vanish
     for (const l of leaving.splice(0))
       if (l.rival) leaving.push(l);
+      else if (l.key) keep(l.f, l.key);
       else l.f.dispose();
-    const gone = [fighter, ...pets];
-    if (reduced || first) for (const f of gone) f?.dispose();
-    else for (const f of gone) if (f) leaving.push({ f, at: performance.now() });
     const small = innerWidth < 700;
-    fighter = voxels(look.body, look.frameH, HEIGHT, small ? 40 : 52, { layers: 14, seed: 3 });
-    if (fighter) table.add(fighter.group);
+    const bodyKey = partKey("b", look.bodyKey ?? look.key + ":b", small);
+    if (fighter && fighterKey === bodyKey) {
+      restart(fighter);
+    } else {
+      const old = fighter;
+      if (old) {
+        if (first) old.dispose();
+        else if (reduced) keep(old, fighterKey);
+        else leaving.push({ f: old, at: performance.now(), key: fighterKey });
+      }
+      fighter = take(bodyKey) ?? voxels(look.body, look.frameH, HEIGHT, small ? 40 : 52, { layers: 14, seed: 3 });
+      fighterKey = bodyKey;
+      if (fighter && !fighter.group.parent) table.add(fighter.group);
+    }
     // the pack in slot order; a pet that fails to build leaves its own slot empty rather than shifting the line
     const pack = look.pets ?? (look.pet ? [{ canvas: look.pet, frameH: look.petH, hover: false }] : []);
+    const oldPets = pets,
+      oldKeys = petKeys,
+      used = new Set<VoxelFighter>();
     pets = [];
+    petKeys = [];
     pack.slice(0, PET_PLACES.length).forEach((p, i) => {
       const place = PET_PLACES[i]!; // i is inside the slice above
-      const v = voxels(p.canvas, p.frameH, HEIGHT * place.height, small ? place.rowsSmall : place.rowsWide, {
-        layers: 6,
-        seed: place.seed,
-      });
+      const key = partKey("p" + i, look.petKeys?.[i] ?? look.key + ":p" + i, small);
+      let v = oldPets.find((o, oi) => oldKeys[oi] === key && !used.has(o)) ?? null;
+      if (v) {
+        used.add(v);
+        restart(v);
+      } else v = take(key);
+      if (!v)
+        v = voxels(p.canvas, p.frameH, HEIGHT * place.height, small ? place.rowsSmall : place.rowsWide, {
+          layers: 6,
+          seed: place.seed,
+        });
       if (!v) return;
       v.group.position.set(place.x, p.hover ? PET_HOVER_Y : 0, place.z);
+      if (!v.group.parent) table.add(v.group);
       pets.push(v);
-      table.add(v.group);
+      petKeys.push(key);
     });
+    for (let oi = 0; oi < oldPets.length; oi++) {
+      const o = oldPets[oi]!; // oi is inside oldPets
+      if (used.has(o)) continue;
+      const key = oldKeys[oi] ?? "";
+      if (reduced) keep(o, key);
+      else leaving.push({ f: o, at: performance.now(), key });
+    }
     builtAt = reduced ? -1e9 : performance.now();
     buildMs = leaving.some((l) => !l.rival) ? 750 : 1100;
     dirty = true;
@@ -294,11 +365,11 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     kick();
   }
   function kick() {
-    if (!raf && visible && !document.hidden) raf = requestAnimationFrame(frame);
+    if (!disposed && !raf && visible && !document.hidden) raf = requestAnimationFrame(frame);
   }
   function frame(now: number) {
     raf = 0;
-    if (!canvas.isConnected || !resize()) return;
+    if (disposed || !canvas.isConnected || !resize()) return;
     // phones keep the card in view the whole time (sticky bar): idle at 30 fps there to save battery
     // with a rival on stage it plays at full frame rate, from its entrance to the end of the duel
     const at = duelStart === null ? -1 : reduced ? DUEL_END : Math.min(DUEL_END, (now - duelStart) / 1000),
@@ -343,8 +414,9 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
       const l = leaving[i]!, // in range: i counts down from leaving.length - 1
         k = (now - l.at) / OUT;
       if (k >= 1) {
-        l.f.dispose();
         leaving.splice(i, 1);
+        if (l.key) keep(l.f, l.key);
+        else l.f.dispose();
       } else {
         l.f.pointer = null;
         l.f.update(1 - k);
@@ -426,6 +498,46 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     leaving: leaving.length,
     rivalsLeaving: leaving.filter((l) => l.rival).length,
   });
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    cancelAnimationFrame(raf);
+    raf = 0;
+    for (const f of new Set([fighter, ...pets, rival, ...leaving.map((l) => l.f), ...cache.drain()])) f?.dispose();
+    leaving.length = 0;
+    const textures = new Set<THREE.Texture>();
+    const materials = new Set<THREE.Material>();
+    scene.traverse((o) => {
+      const drawable = o as THREE.Mesh; // a traverse hits non-meshes too; only those with geometry/material are read
+      if (!drawable.geometry || !drawable.material) return;
+      drawable.geometry.dispose();
+      if ((drawable as THREE.InstancedMesh).isInstancedMesh) (drawable as THREE.InstancedMesh).dispose();
+      const mats = Array.isArray(drawable.material) ? drawable.material : [drawable.material];
+      for (const m of mats) materials.add(m);
+    });
+    for (const m of materials) {
+      for (const v of Object.values(m)) {
+        if (v instanceof THREE.Texture) textures.add(v);
+        // shader uniforms hold their textures one level down
+        if (v && typeof v === "object" && "value" in v && (v as { value?: unknown }).value instanceof THREE.Texture)
+          textures.add((v as { value: THREE.Texture }).value);
+      }
+      m.dispose();
+    }
+    for (const t of textures) t.dispose();
+    scene.environment?.dispose();
+    envTarget.dispose();
+    const shadowMap = lights.key.shadow.map;
+    if (shadowMap) {
+      shadowMap.depthTexture?.dispose();
+      shadowMap.texture.dispose();
+      shadowMap.dispose();
+    }
+    for (const pass of composer.passes) pass.dispose();
+    target.dispose();
+    composer.dispose();
+    renderer.dispose();
+  };
   const screen = () => {
     camera.updateMatrixWorld();
     const w = canvas.clientWidth,
@@ -452,5 +564,5 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
       rival: rival && rival.group.visible ? box(rival.group) : null,
     };
   };
-  return { set, setRival, duel, memory, screen };
+  return { set, setRival, duel, memory, screen, dispose };
 }
