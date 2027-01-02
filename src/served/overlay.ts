@@ -20,7 +20,7 @@ import {
   stageCap,
   switches,
 } from "./overlay-stage.ts";
-import { addCatalog, ids, loadArenaCatalog, sprites } from "./overlay-sprites.ts";
+import { addCatalog, fighterIds, ids, loadArenaCatalog } from "./overlay-sprites.ts";
 import { banners, glows, push, sparks } from "./overlay-fx.ts";
 import { liveAnnouncements, results } from "./overlay-duels.ts";
 import { build, connect, ownVersion, updateStatus, watchBuild } from "./overlay-sync.ts";
@@ -125,11 +125,11 @@ async function start() {
   if (off) return showOff(off);
   addEventListener("resize", resize);
   resize();
-  let catalogOk = arenaCatalog ? await arenaCatalog : false;
-  if (!catalogOk) catalogOk = await addCatalog("./assets/characters.json");
-  if (!catalogOk) updateStatus("Using fallback characters");
-  // the id comes from sprites.keys()
-  ids.push(...[...sprites.keys()].filter((id) => !sprites.get(id)!.custom));
+  // the bundled list fills in when the channel's catalog failed, or came without the built-ins (the server couldn't read them)
+  if (arenaCatalog) await arenaCatalog;
+  if (!fighterIds().length && !(await addCatalog("./assets/characters.json")))
+    updateStatus("Using fallback characters");
+  ids.push(...fighterIds());
   watchBuild();
   startDrawing();
   connect(first);

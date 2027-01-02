@@ -31,7 +31,7 @@ Object.assign(g, {
   },
 });
 const stage = await import("../src/served/overlay-stage.ts");
-const { addCatalog, ids, loadArenaCatalog, sprites } = await import("../src/served/overlay-sprites.ts");
+const { addCatalog, fighterIds, ids, loadArenaCatalog, sprites } = await import("../src/served/overlay-sprites.ts");
 await stage.configure();
 
 const answer =
@@ -47,8 +47,16 @@ test("overlay catalog: the arena catalog counts as loaded only with entries, and
   reset();
   g.fetch = answer([builtIn("alpha"), builtIn("beta"), { ...builtIn("mine"), custom: true }]);
   assert.equal(await loadArenaCatalog(), true, "entries arrived");
-  ids.push(...[...sprites.keys()].filter((id) => !sprites.get(id)?.custom));
-  assert.deepEqual(ids, ["alpha", "beta"], "built-ins only, in catalog order");
+  assert.deepEqual(fighterIds(), ["alpha", "beta"], "built-ins only, in catalog order");
+});
+
+test("overlay catalog: an answer with only the channel's own characters leaves no built-ins, so start() loads the bundled list", async () => {
+  reset();
+  g.fetch = answer([{ ...builtIn("mine"), custom: true }]);
+  await loadArenaCatalog();
+  assert.deepEqual(fighterIds(), []);
+  const src = await readFile(new URL("../src/served/overlay.ts", import.meta.url), "utf8");
+  assert.match(src, /if \(!fighterIds\(\)\.length && !\(await addCatalog\("\.\/assets\/characters\.json"\)\)\)/);
 });
 
 test("overlay catalog: an empty or failed arena catalog is not a success, so the bundled fallback loads", async () => {
