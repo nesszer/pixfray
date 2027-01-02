@@ -94,7 +94,7 @@ export function bossHitCounts(
     .toArray()[0];
   if (!fight || fight.closes_at <= now || fight.hp <= 0) return false;
   // joined already: the fighter attacks by itself, so another !hit is plain chat
-  return sql.exec("SELECT 1 FROM boss_hit WHERE user_id = ?", userId).toArray().length === 0;
+  return !readFighters(sql)[userId];
 }
 
 /** A fight is open, closed but not yet summed, or its open line is in flight (not stale). */
@@ -428,12 +428,13 @@ export async function bossHitCommand(
       )
       .toArray()[0];
     if (!fight || fight.closes_at <= now || fight.hp <= 0) return null;
-    if (sql.exec("SELECT 1 FROM boss_hit WHERE user_id = ?", userId).toArray().length) return null; // in already
+    const fighters = readFighters(sql);
+    if (fighters[userId]) return null; // in already
     const damage = rollBossDamage(rand);
     const n = fight.hit_seq + 1;
     const newHp = Math.max(0, fight.hp - damage);
     sql.exec(
-      "INSERT INTO boss_hit (user_id, login, display_name, hits, damage, last_hit_at, reached_at, reached_seq) VALUES (?, ?, ?, 1, ?, ?, ?, ?)",
+      "INSERT INTO boss_hit (user_id, login, display_name, hits, damage, last_hit_at, reached_at, reached_seq) VALUES (?, ?, ?, 1, ?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET hits = hits + 1, damage = damage + excluded.damage, last_hit_at = excluded.last_hit_at, reached_at = excluded.reached_at, reached_seq = excluded.reached_seq",
       userId,
       login,
       displayName || login,
@@ -443,8 +444,11 @@ export async function bossHitCommand(
       n,
     );
     const hit: BossHit = { n, userId, name: displayName || login, damage };
-    const fighters = readFighters(sql);
-    fighters[userId] = { name: hit.name, hits: 1, damage, at: now, seq: n, down: 0 };
+    // read back, not assumed: a fight open while the rounds shipped has rows with earlier hits
+    const row = sql
+      .exec<{ hits: number; damage: number }>("SELECT hits, damage FROM boss_hit WHERE user_id = ?", userId)
+      .toArray()[0]!; // written just above
+    fighters[userId] = { name: hit.name, hits: row.hits, damage: row.damage, at: now, seq: n, down: 0 };
     if (newHp > 0) {
       // the first fighter in starts the rounds
       sql.exec(
@@ -568,9 +572,32 @@ export function cancelBoss(room: ChannelRoom, channel: string): void {
   if (hadOpen) room.sendLive({ type: "boss", openedAt: 0, closesAt: 0, bossId: "", name: "", hp: 0, maxHp: 0 });
 }
 
+// Whether a due round finds the bot, PixFray or the stream off: the rounds run by themselves, so without this an offline
+// channel's fight could still be won and paid. A failed live lookup keeps the fight going.
+async function roundMustStop(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
+  const row = room.ctx.storage.sql
+    .exec<{ closes_at: number; round_at: number; fake: number }>(
+      "SELECT closes_at, round_at, fake FROM boss_fight WHERE id = 1",
+    )
+    .toArray()[0];
+  if (!row || !row.round_at || now < row.round_at || now >= row.closes_at) return false;
+  if (switchedOff(room, channel)) return true;
+  if (row.fake === 1) return false;
+  try {
+    return !(await botMayPost(room, channel)) || !(await currentStream(room, channel, now));
+  } catch {
+    return false;
+  }
+}
+const switchedOff = (room: ChannelRoom, channel: string): boolean => {
+  const { enabled, botEnabled } = room.readState(channel).config;
+  return enabled === false || botEnabled === false;
+};
+
 /** The boss's part of an alarm: the combat round that is due, then the close. */
 export async function runBoss(room: ChannelRoom, channel: string, now: number, origin: string): Promise<void> {
-  postBossRound(room, channel, now, origin);
+  if (await roundMustStop(room, channel, now)) cancelBoss(room, channel);
+  else postBossRound(room, channel, now, origin);
   await postBossClose(room, channel, now, origin);
 }
 
@@ -583,11 +610,10 @@ export async function postBossClose(room: ChannelRoom, channel: string, now: num
     .toArray()[0];
   const closesAt = row?.closes_at ?? 0;
   if (closesAt && now >= closesAt) {
-    const config = room.readState(channel).config;
     const fake = row?.fake === 1;
     const mayPost = fake || (await botMayPost(room, channel));
     const live = fake || (await lootLive(room, channel, now));
-    if (config.botEnabled === false || !mayPost || !live) cancelBoss(room, channel);
+    if (switchedOff(room, channel) || !mayPost || !live) cancelBoss(room, channel);
     else {
       const out = room.transaction((): { result: BossResult; show: BossShow } | null => {
         const fight = sql

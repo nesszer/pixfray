@@ -38,6 +38,7 @@ const moveOf = (b: Boss): Move =>
 
 const joined: string[] = [];
 const spots = new Map<string, number>();
+const blocked = new Set<string>(); // fighters whose place a duel stands on right now
 const downed = new Map<string, number>();
 let strike: Strike | null = null;
 let raging = false;
@@ -52,6 +53,7 @@ export function clearFight() {
   downed.clear();
   joined.length = 0;
   spots.clear();
+  blocked.clear();
   strike = null;
   raging = false;
 }
@@ -99,7 +101,10 @@ export function fightSpot(p: Player, clock: number, zones: readonly { lo: number
   if (!b || b.phase !== "active" || (b.fresh && clock < b.enteredAt + entranceFor(b.bossId).times.releaseAt))
     return null;
   const at = spots.get(p.userId);
-  return at === undefined || zones.some((z) => at > z.lo && at < z.hi) ? null : at;
+  const taken = at !== undefined && zones.some((z) => at > z.lo && at < z.hi);
+  if (taken) blocked.add(p.userId);
+  else blocked.delete(p.userId);
+  return at === undefined || taken ? null : at;
 }
 
 /** The floor the fight stands on, shaped like a duel's meeting point, so new duels meet beside it. */
@@ -125,7 +130,7 @@ export function runToFight(p: Player, at: number, dt: number): boolean {
 /** Where a fighter swings from instead of throwing: its place, once it is there or (in a round) on its way. */
 export function swingFrom(p: Player, round: boolean): number | null {
   const at = spots.get(p.userId);
-  return at !== undefined && (round || Math.abs(p.x - at) < size * 0.8) ? at : null;
+  return at !== undefined && !blocked.has(p.userId) && (round || Math.abs(p.x - at) < size * 0.8) ? at : null;
 }
 
 function land(b: Boss, s: Strike, clock: number) {
@@ -208,7 +213,7 @@ export function stepFight(b: Boss, clock: number) {
     }
     if (age >= STRIKE_END_AT) strike = null;
   }
-  if (!raging && isRaging(b)) {
+  if (!raging && b.hp > 0 && isRaging(b)) {
     raging = true;
     playSound("roar");
   }
@@ -227,8 +232,8 @@ export function stepFight(b: Boss, clock: number) {
   }
 }
 
-/** Under 30% health it strikes every round, and looks it. */
-export const isRaging = (b: Boss): boolean => b.phase === "active" && b.hp > 0 && b.hp < b.maxHp * RAGE_SHARE;
+/** Under 30% health it strikes every round, and looks it until it falls. */
+export const isRaging = (b: Boss): boolean => b.phase === "active" && b.hp < b.maxHp * RAGE_SHARE;
 
 /** The strike as the boss's body shows it: how far through its attack animation (null: none) and its sideways lean. */
 export function strikePose(clock: number): { attack: number | null; lean: number } {

@@ -62,7 +62,8 @@ import {
 import { entranceFor } from "./overlay-boss-entrances.ts";
 import { drawStrikeWarning, isRaging, strikePose } from "./overlay-boss-strike.ts";
 
-const RAGE_FILTER = "sepia(.55) saturate(3.4) hue-rotate(-38deg)";
+// all the way to sepia first, so a blue boss turns as red as a brown one
+const RAGE_FILTER = "sepia(1) saturate(4) hue-rotate(-42deg)";
 function spriteOf(b: Boss): Sprite | undefined {
   return sprites.get(b.bossId);
 }

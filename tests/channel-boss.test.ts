@@ -235,6 +235,44 @@ test("boss: under 30% health it strikes every round; nobody in the fight means n
   assert.ok(changes(r) - before <= 12, "a round stays cheap: " + (changes(r) - before) + " row writes for two");
 });
 
+test("boss: going offline or turning PixFray off mid-fight ends the rounds with no pay, title or line", async (t) => {
+  for (const off of ["stream", "pixfray"]) {
+    const tw = fakeTwitch(t);
+    const r = await botRoom({ ...tw.env, ...BOSS }, "alice");
+    t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 26, 12) });
+    r.lookupAccount = async () => Date.now() - 400 * 86_400_000;
+    await r.devLive(true);
+    assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+    assert.equal(await r.line("u1", "alice", "!hit"), "");
+    r.sql("UPDATE boss_fight SET hp = 10 WHERE id = 1"); // the next round would win
+    const wallet = () => r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'")[0]?.dollars;
+    const before = wallet(),
+      lines = tw.sent.length;
+    if (off === "stream") await r.devLive(false);
+    else assert.equal((await r.admin("config", { patch: { enabled: false } }, OWNER)).body.ok, true);
+    t.mock.timers.tick(4000);
+    await r.alarm();
+    assert.equal((await bossOf(r)).openedAt, 0, off + ": the fight closed");
+    assert.equal(wallet(), before, off + ": nobody paid");
+    assert.equal(tw.sent.length, lines, off + ": no line");
+    assert.equal(r.sql("SELECT 1 FROM owned_items WHERE item_id = 'slayer'").length, 0, off + ": no title");
+    t.mock.timers.reset();
+  }
+});
+
+test("boss: someone who hit before the rounds shipped can join them, keeping that damage", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOSS }, "alice");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 26, 12) });
+  t.mock.method(Math, "random", () => 0.5); // 20 damage
+  await r.devLive(true);
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  r.sql("INSERT INTO boss_hit (user_id, login, display_name, hits, damage) VALUES ('u1', 'alice', 'alice', 1, 25)");
+  assert.equal(await r.line("u1", "alice", "!hit"), "");
+  const fighters = JSON.parse(String(r.sql("SELECT fighters FROM boss_fight")[0]?.fighters));
+  assert.deepEqual([fighters.u1.hits, fighters.u1.damage], [2, 45]);
+});
+
 test("boss: health scales from the last fight's distinct hitters, clamped 2..100; never the same boss twice", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...BOSS }, "alice", "bob");
