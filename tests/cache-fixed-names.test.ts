@@ -62,7 +62,8 @@ const SAMPLES: [site: string, want: string | undefined][] = [
   ["/assets/idle/golem.png", DAY_AND_WEEK],
   ["/assets/characters.json", "public, max-age=300, stale-while-revalidate=86400"],
   ["/overlay.html", "public, max-age=0, must-revalidate, no-transform"],
-  ["/overlay.js", "public, max-age=0, must-revalidate, no-transform"],
+  ["/overlay.js", "public, max-age=300, stale-while-revalidate=604800"],
+  ["/hats.js", "public, max-age=300, stale-while-revalidate=604800"],
   ["/dashboard.css", undefined],
   ["/", undefined],
 ];

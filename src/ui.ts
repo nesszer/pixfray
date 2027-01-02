@@ -8,6 +8,7 @@ import { webHref } from "./safe-href.ts";
 import { h, $ } from "./dom.ts";
 import type { Frame } from "./served/pixels.ts";
 import { lookKeys } from "./look-key.ts";
+import { servedUrl, servedVersionFromPage } from "./served-version.ts";
 export { h, $ };
 // The pages' HTML names the default channel (%SITE_CHANNEL%, vite.config.ts); applyChannel swaps it for the current one.
 const TEMPLATE_CHANNEL = site.defaultChannel;
@@ -279,9 +280,11 @@ const framesFor = (entry: Entry | null | undefined, anim: string) => {
 let hats: any = null,
   pets: any = null,
   cosmetics: any = null;
+// The build's ?v= hash from the page's meta; "" on the dev server.
+const servedVersion = servedVersionFromPage();
 // a full URL, so Vite leaves the import alone; m is any for the reason above
 const served = (name: string, keep: (m: any) => void) =>
-  import(/* @vite-ignore */ new URL("/" + name + ".js", location.href).href).then(
+  import(/* @vite-ignore */ new URL(servedUrl(name, servedVersion), location.href).href).then(
     (m) => {
       keep(m);
       redrawAll();
