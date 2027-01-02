@@ -655,7 +655,7 @@ export async function startScene(parts: Parts): Promise<Scene> {
   } else
     safely(() => {
       resize();
-      step(0.001);
+      if (loader.ready(targetScene())) step(0.001); // scene 0 draws now; a restored later scene waits for its cast
     });
   if (stopped) throw new Error("the arena could not draw");
   if (calm)

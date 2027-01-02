@@ -58,6 +58,52 @@ test("the background build finishes the scene near the scroll first and only pic
   );
 });
 
+test("a guest's attack waits until the guest itself is built", () => {
+  const units = castUnits(hosts, guests, crowd, raids);
+  const done = new Set<string>();
+  const ready = new Set(["attack:twin-blade"]);
+  assert.equal(
+    nextCastUnit(units, done, 1, (u) => ready.has(u.key)),
+    undefined,
+    "the attack is not picked while the guest is still missing",
+  );
+  done.add("guest:twin-blade");
+  assert.equal(nextCastUnit(units, done, 1, (u) => ready.has(u.key))?.key, "attack:twin-blade");
+});
+
+test("the loader builds a guest before its attack when the idle picture loads last", async () => {
+  const units = castUnits(hosts, guests, crowd, raids);
+  const built: string[] = [];
+  const builders = new Map(units.map((u) => [u.key, () => void built.push(u.key)]));
+  let releaseIdle!: () => void;
+  const idleGate = new Promise<void>((resolve) => (releaseIdle = resolve));
+  const loader = createCastLoader({
+    units,
+    builders,
+    idle: new Map(),
+    sheets: new Map(),
+    progress: () => 1,
+    onError: () => assert.fail("no picture should fail"),
+    load: async (url) => {
+      if (url === "/assets/idle/twin-blade.png") await idleGate;
+      return picture;
+    },
+  });
+  loader.startRest();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(built.includes("attack:twin-blade"), false, "attack waits for the guest's idle picture");
+  releaseIdle();
+  for (let i = 0; i < 100 && !loader.done.has("attack:twin-blade"); i++)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  loader.stop();
+  assert.ok(built.includes("guest:twin-blade"), "the guest is built");
+  assert.ok(
+    built.indexOf("guest:twin-blade") < built.indexOf("attack:twin-blade"),
+    "the attack is built after the guest",
+  );
+  assert.ok(loader.done.has("attack:twin-blade"), "the attack finishes once its guest exists");
+});
+
 test("the start page uses the small dom module and defers the rest of the cast", () => {
   for (const file of ["src/start.ts", "src/start-tags.ts", "src/start-turnstile.ts"])
     assert.ok(read(file).includes('from "./dom.ts"'), file + " imports dom.ts");
@@ -67,6 +113,10 @@ test("the start page uses the small dom module and defers the rest of the cast",
     loader = read("src/start-cast-loader.ts");
   assert.ok(build.includes("castUnits("), "the cast module plans the background cast");
   assert.ok(scene.includes("startRest()"), "the rest starts after the first drawing");
+  assert.ok(
+    scene.includes("if (loader.ready(targetScene())) step(0.001);"),
+    "a restored later scene waits for its cast before its first drawing",
+  );
   assert.ok(loader.includes("startRest"), "the loader builds the rest");
   assert.equal(scene.includes("const ids = new Set("), false, "all 27 fighters are not loaded before the first frame");
 });
