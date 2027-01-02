@@ -165,7 +165,8 @@ export const hatPrice = (
 ): number | null => (hat && hat.wins > 0 && config?.hatPricePerWin > 0 ? hat.wins * config.hatPricePerWin : null);
 
 // Schema: called from ChannelRoom's constructor (before any profile query, which reads custom_pets).
-export function ensurePetSchema(sql: SqlStorage): string[] {
+// Returns the users whose legendaries it rolled, and whether the unrolled-pet index was built.
+export function ensurePetSchema(sql: SqlStorage): { rolled: string[]; indexBuilt: boolean } {
   sql.exec(
     "CREATE TABLE IF NOT EXISTS custom_pets (id TEXT PRIMARY KEY, label TEXT NOT NULL, tier TEXT NOT NULL, stat TEXT NOT NULL, stat2 TEXT NOT NULL DEFAULT '', png BLOB NOT NULL, bytes INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL)",
   );
@@ -182,13 +183,20 @@ export function ensurePetSchema(sql: SqlStorage): string[] {
   if (!columns.includes("rerolled")) sql.exec("ALTER TABLE owned_items ADD COLUMN rerolled INTEGER NOT NULL DEFAULT 0");
   // Partial index for the roll lookup below: only pets not yet rolled. Without it each room start reads every owned item.
   // Best effort, as in ensureRankLogSchema: if the build is refused, the lookup returns the same rows, only slower.
+  let indexBuilt = true;
   try {
     sql.exec(
       "CREATE INDEX IF NOT EXISTS owned_items_unrolled ON owned_items(item_id) WHERE kind = 'pet' AND roll = ''",
     );
   } catch (e) {
+    indexBuilt = false;
     console.error(JSON.stringify({ log: "room", message: "unrolled pet index not built", error: String(e) }));
   }
+  return { rolled: rollUnrolledLegendaryPets(sql), indexBuilt };
+}
+
+/** Rolls every unrolled legendary pet (built-in or custom) and returns the users whose pets were rolled. */
+export function rollUnrolledLegendaryPets(sql: SqlStorage): string[] {
   // Built-in and custom legendaries are one IN list, so the index serves both. Which pets get rolled is unchanged.
   const legendary = PETS.filter((p) => p.tier === "legendary").map((p) => p.id);
   const rolled = sql

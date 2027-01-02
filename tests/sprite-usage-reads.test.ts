@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SPRITE_LIMITS } from "../server/sprites.ts";
-import { asEnv, fakeCtx } from "./fakes.ts";
+import { asEnv, fakeCtx, forgetSchemaVersion } from "./fakes.ts";
 import type { FakeSql, Loose } from "./fakes.ts";
 import { room, SECRET, TestRoom } from "./channel-room.ts";
 
@@ -79,6 +79,7 @@ test("a room with the older sprite_usage table (no ai_failed column) still answe
   const first = room();
   const sql: FakeSql = first.ctx.storage.sql;
   sql.exec("DROP TABLE sprite_usage");
+  forgetSchemaVersion(sql);
   sql.exec(
     "CREATE TABLE sprite_usage (user_id TEXT NOT NULL, day TEXT NOT NULL, submits INTEGER NOT NULL DEFAULT 0, ai INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, day))",
   );

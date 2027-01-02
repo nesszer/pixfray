@@ -22,6 +22,7 @@ import { STATS } from "./upgrades.ts";
 import { duringWrite } from "./room-kept.ts";
 import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
+import { applyRolledPets, schemaIsCurrent, writeSchemaVersion } from "./schema-version.ts";
 import { ensureBalanceTriggers } from "./balances.ts";
 import { clientNetwork } from "./client-network.ts";
 import { ensureSpriteSchema, SPRITE_COLUMNS } from "./sprites.ts";
@@ -62,7 +63,7 @@ import {
   queueHeld,
   sendAsBot,
 } from "./room-bot.ts";
-import { botMayPost, currentStream, settleDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
+import { botMayPost, currentStream, settleDuels, streamNews } from "./room-economy.ts";
 import { champion, createCrownTables, forgetCrown } from "./crown.ts";
 import { ensureSentrySchema } from "./sentry.ts";
 import { ensureFeedbackSchema } from "./feedback.ts";
@@ -195,6 +196,7 @@ export class ChannelRoom extends DurableObject<Env> {
     if (typeof WebSocketRequestResponsePair === "function")
       ctx.setWebSocketAutoResponse?.(new WebSocketRequestResponsePair("ping", "pong"));
     const sql = this.ctx.storage.sql;
+    if (schemaIsCurrent(this)) return;
     sql.exec(
       "CREATE TABLE IF NOT EXISTS game_state (id INTEGER PRIMARY KEY CHECK (id = 1), channel TEXT NOT NULL, document TEXT NOT NULL)",
     );
@@ -216,7 +218,8 @@ export class ChannelRoom extends DurableObject<Env> {
       ...["pet", "more_pets", "pet_spots"].map(str), // more_pets: the 2nd and 3rd pet ids; pet_spots: each pet's spot, both comma-separated (server/pet-ids.ts)
     ]);
     ensureBalanceTriggers(sql);
-    const rolled = ensurePetSchema(sql);
+    const petSchema = ensurePetSchema(sql);
+    let schemaComplete = petSchema.indexBuilt;
     ensureSpriteSchema(sql);
     for (const [table, columns] of SPRITE_COLUMNS) addColumns(sql, table, columns);
     // Each build slot's loadout is a builds row; the profile columns hold the active one. 0 = account age unknown.
@@ -297,7 +300,7 @@ export class ChannelRoom extends DurableObject<Env> {
     addColumns(sql, "bot_status", [int("duel_limit_at")]);
     sql.exec("INSERT OR IGNORE INTO bot_status (id) VALUES (1)");
     sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS profiles_username_ci ON profiles(username COLLATE NOCASE)");
-    ensureRankLogSchema(sql, Date.now());
+    if (!ensureRankLogSchema(sql, Date.now())) schemaComplete = false;
     sql.exec(
       "CREATE TABLE IF NOT EXISTS config_history (version INTEGER PRIMARY KEY, config TEXT NOT NULL, actor_id TEXT NOT NULL, at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '')",
     );
@@ -310,16 +313,11 @@ export class ChannelRoom extends DurableObject<Env> {
     ensurePointsSchema(sql);
     // The StreamElements table is retired (chat comes from the PixFray bot only); existing rooms lose it here.
     sql.exec("DROP TABLE IF EXISTS se_settings");
+    // A refused best-effort index build leaves the version unset, so the next wake retries the schema.
+    if (schemaComplete) writeSchemaVersion(sql);
     this.seenMessages = new Map();
     // Legendary pets ensurePetSchema just rolled: fighters on stage take their rolled boost.
-    const stored = rolled.length ? this.readStoredState() : null;
-    if (typeof stored?.channel === "string") {
-      const state = this.readState(stored.channel);
-      if (syncPetBoosts(this, state, rolled)) {
-        state.revision += 1;
-        this.writeState(state);
-      }
-    }
+    applyRolledPets(this, petSchema.rolled);
   }
 
   async fetch(request: Request): Promise<Response> {

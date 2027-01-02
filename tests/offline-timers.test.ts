@@ -17,7 +17,7 @@ import {
   type TestRoom,
 } from "./channel-room.ts";
 import { realSetTimeout, shortWaits } from "./short-waits.ts";
-import { type Loose, must } from "./fakes.ts";
+import { forgetSchemaVersion, type Loose, must } from "./fakes.ts";
 
 shortWaits();
 
@@ -259,6 +259,7 @@ test("a parked room that restarts on a table without the parked column runs its 
   const r = await parkedRoom(t, tw);
   await r.devLive(false);
   r.sql("ALTER TABLE loot_drop DROP COLUMN parked"); // a room from before the column
+  forgetSchemaVersion(r.ctx.storage.sql);
   const again = new BotRoom(r.ctx, r.env);
   assert.equal(parkedFlag(again), 0, "the column is back, and unparked");
   await again.scheduleAlarm(again.state());

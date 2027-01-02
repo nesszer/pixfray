@@ -4,7 +4,7 @@ import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { SQLInputValue } from "node:sqlite";
 import { LATEST_RELEASE } from "../server/release.ts";
-import { asEnv, fakeCtx, fakeSql, must } from "./fakes.ts";
+import { asEnv, fakeCtx, fakeSql, forgetSchemaVersion, must } from "./fakes.ts";
 import type { FakeSql, Loose } from "./fakes.ts";
 import { shortWaits } from "./short-waits.ts";
 import {
@@ -208,6 +208,7 @@ test("storage: a room that starts on stored negative balances or an older profil
   r.sql("UPDATE profiles SET dollars = 9 WHERE user_id = 'u2'");
   // The room is marked from the start above: remove the mark so the next start runs the repair (a room without it).
   r.sql("DELETE FROM room_marks WHERE name = 'balance_triggers'");
+  forgetSchemaVersion(sql);
   for (const run of ["first start", "second start"]) {
     start();
     assert.deepEqual(
@@ -229,6 +230,7 @@ test("storage: a room that starts on stored negative balances or an older profil
   r.sql("DROP TRIGGER profiles_money_nonneg_insert");
   r.sql("ALTER TABLE profiles DROP COLUMN style_dollars");
   r.sql("DELETE FROM room_marks WHERE name = 'balance_triggers'");
+  forgetSchemaVersion(sql);
   start();
   assert.deepEqual(money(), [
     [0, 0],
@@ -254,6 +256,7 @@ test("storage: a room with both balance triggers doesn't rescan profiles on each
   // One trigger gone: the next start clamps again and recreates it.
   sql.exec("DROP TRIGGER profiles_money_nonneg_insert");
   sql.exec("DELETE FROM room_marks WHERE name = 'balance_triggers'");
+  forgetSchemaVersion(sql);
   sql.exec(
     "INSERT INTO profiles (user_id, username, display_name, avatar, color, default_ability, elo, wins, losses, last_seen, dollars) VALUES ('u9', 'n', 'n', '', '#ffffff', 'strike', 1000, 0, 0, 0, -4)",
   );

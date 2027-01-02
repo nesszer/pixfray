@@ -6,7 +6,7 @@ import { ChannelRoom } from "../server/channel.ts";
 import { makePng, b64 } from "./upload-helpers.ts";
 import { effectiveStats } from "../server/upgrades.ts";
 import { tierBoost, petOf, PETS, cleanBoost, parseRoll, rollLegendary } from "../server/pets.ts";
-import { asEnv, fakeCtx, fullStats, must } from "./fakes.ts";
+import { asEnv, fakeCtx, forgetSchemaVersion, fullStats, must } from "./fakes.ts";
 import type { Loose } from "./fakes.ts";
 import { shortWaits } from "./short-waits.ts";
 import { SPRITE_LIMITS } from "../server/sprites.ts";
@@ -1009,6 +1009,7 @@ test("a refused unrolled-pet index is logged; the room still starts and rolls le
   const errors = t.mock.method(console, "error", () => {});
   const r = room();
   r.sql("DROP INDEX owned_items_unrolled");
+  forgetSchemaVersion(r.ctx.storage.sql);
   const sql = r.ctx.storage.sql;
   const exec = sql.exec;
   sql.exec = ((query: string, ...params: unknown[]) => {
