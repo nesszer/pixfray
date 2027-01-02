@@ -1,5 +1,5 @@
 // Loads the rest of the start scene's cast pictures and builds its fighters after the first drawing.
-// Reduced motion uses loadAll() to finish the whole cast before its one still; everything else builds one unit per idle slice.
+// Reduced motion uses loadAll() to finish the whole cast before its one still; everything else builds in short slices after the first drawing.
 import { loadImage } from "./intro/voxels.ts";
 import { ATTACKS } from "./start-duel.ts";
 import { missingCast, nextCastUnit, type CastUnit } from "./start-cast.ts";
@@ -22,6 +22,7 @@ export function createCastLoader(o: CastLoaderOptions) {
     requested = new Set<string>();
   let stopped = false,
     failed = false,
+    started = false,
     pumpQueued = false,
     cancelIdle: (() => void) | null = null;
 
@@ -65,7 +66,7 @@ export function createCastLoader(o: CastLoaderOptions) {
     done.add(unit.key);
     return true;
   }
-  function schedulePump(urgent = false) {
+  function schedulePump() {
     if (stopped || failed || pumpQueued || done.size >= units.length) return;
     pumpQueued = true;
     let idleId: number | undefined,
@@ -80,9 +81,9 @@ export function createCastLoader(o: CastLoaderOptions) {
       cancelIdle = null;
       pump();
     };
-    if (!urgent && typeof requestIdleCallback === "function") idleId = requestIdleCallback(run, { timeout: 100 });
+    if (typeof requestIdleCallback === "function") idleId = requestIdleCallback(run, { timeout: 100 });
     // the timer keeps the build moving when the page is busy enough that idle callbacks never run
-    timerId = setTimeout(run, urgent ? 0 : 50);
+    timerId = setTimeout(run, 0);
     cancelIdle = () => {
       finished = true;
       if (idleId !== undefined) cancelIdleCallback(idleId);
@@ -92,9 +93,14 @@ export function createCastLoader(o: CastLoaderOptions) {
   }
   function pump() {
     if (stopped || failed) return;
-    const unit = nextCastUnit(units, done, progress(), imageReady);
-    if (!unit) return;
-    if (runUnit(unit)) schedulePump();
+    const until = performance.now() + 24; // one short slice, then hand the main thread back
+    for (;;) {
+      const unit = nextCastUnit(units, done, progress(), imageReady);
+      if (!unit) return;
+      if (!runUnit(unit)) return;
+      if (performance.now() >= until) break;
+    }
+    schedulePump();
   }
   /** Requests each picture once; resolves when every picture has been asked for. */
   function requestPictures(targets: Picture[], after?: () => void): Promise<void>[] {
@@ -115,8 +121,7 @@ export function createCastLoader(o: CastLoaderOptions) {
     }
     return pending;
   }
-  function startRest() {
-    if (stopped || failed) return;
+  function restTargets(): Picture[] | undefined {
     const targets: Picture[] = [];
     for (const unit of units) {
       if (done.has(unit.key)) continue;
@@ -124,9 +129,25 @@ export function createCastLoader(o: CastLoaderOptions) {
         targets.push(unitPicture(unit));
       } catch (error) {
         report(error);
-        return;
+        return undefined;
       }
     }
+    return targets;
+  }
+  /** Starts loading the rest of the cast's pictures without building; startRest() builds once it is called. */
+  function prefetch() {
+    if (stopped || failed) return;
+    const targets = restTargets();
+    if (!targets) return;
+    requestPictures(targets, () => {
+      if (started) schedulePump();
+    });
+  }
+  function startRest() {
+    if (stopped || failed) return;
+    started = true;
+    const targets = restTargets();
+    if (!targets) return;
     requestPictures(targets, () => schedulePump());
     schedulePump();
   }
@@ -155,5 +176,5 @@ export function createCastLoader(o: CastLoaderOptions) {
     stopped = true;
     cancelPending();
   }
-  return { done, ready, startRest, loadAll, stop };
+  return { done, ready, prefetch, startRest, loadAll, stop };
 }
