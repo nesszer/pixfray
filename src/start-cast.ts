@@ -11,7 +11,7 @@ export function castUnits(hosts: string[], guests: string[], crowd: string[], ra
       { key: "guest:" + id, scenes: [1] },
       { key: "attack:" + id, scenes: [1] },
     ]),
-    ...crowd.map((id) => ({ key: "crowd:" + id, scenes: [1, 2, 3] })),
+    ...crowd.map((id) => ({ key: "crowd:" + id, scenes: [1, 2, 3, 4] })),
     ...raids.map((id) => ({ key: "raid:" + id, scenes: [3] })),
   ];
 }

@@ -8,7 +8,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { filmPass } from "./intro/film.ts";
-import { loadImage, sampleSprite, spriteBox, VoxelFighter, type SpriteFrame } from "./intro/voxels.ts";
+import { loadImage } from "./intro/voxels.ts";
 import {
   addNightLights,
   bakeNightEnv,
@@ -19,7 +19,7 @@ import {
   buildLanterns,
   buildSky,
 } from "./intro/world.ts";
-import { ATTACKS, planDuel, type Blow } from "./start-duel.ts";
+import { planDuel, type Blow } from "./start-duel.ts";
 import { pacer, PLAIN, QUALITY } from "./start-pace.ts";
 import {
   between,
@@ -34,8 +34,9 @@ import {
   range,
 } from "./start-props.ts";
 import * as arena3d from "./start-onboarding-3d.ts";
-import { drawLabels, makeFloat, makeTag, setTagText, type LabelFloat } from "./start-tags.ts";
-import { castUnits, missingCast, nextCastUnit, type CastUnit } from "./start-cast.ts";
+import { drawLabels, makeFloat, setTagText, type LabelFloat } from "./start-tags.ts";
+import { createCastBuild, HOST_CAST, LOOTERS, RAIDERS, type Lead } from "./start-cast-build.ts";
+import { createCastLoader } from "./start-cast-loader.ts";
 
 type Parts = {
   canvas: HTMLCanvasElement; // fills the stage
@@ -72,28 +73,6 @@ const SHOTS: Shot[] = [
   { p: [0, 1.7, 9.6], l: [0, 1.9, 0], side: 0 },
 ];
 const SETTLE = [3.2, 1.8, 4.2, 5.5, 1.5]; // reduced motion: the second of each scene that makes its still
-const CROWD: [id: string, name: string, x: number, z: number][] = [
-  ["goblin-knight", "moss", -3.05, -1.5],
-  ["red-samurai", "pip", -2.2, -2.45],
-  ["goblin-mage", "vee", -0.95, -3],
-  ["twin-blade", "dax", 0.95, -3],
-  ["blue-samurai", "otto", 2.2, -2.45],
-  ["red-swordswoman", "suki", 3.05, -1.5],
-];
-const HOST_CAST: [id: string, name: string, side: 1 | -1, height: number][] = [
-  ["crimson-warlord", "juno", -1, 2.45],
-  ["shuten-oni", "kai", 1, 2.6],
-];
-const GUEST_CAST: [id: string, name: string, side: 1 | -1, height: number][] = [
-  ["twin-blade", "dax", -1, 2.2],
-  ["red-swordswoman", "suki", 1, 2.2],
-];
-const LOOTERS = [2, 5, 0, 3, 1, 4]; // the order the crowd types !loot
-const RAIDERS = 40,
-  RAID_LOOKS =
-    "knight pumpkin robot mushroom pirate-captain npp-frog space-soldier cat hero-knight santa ninja pixel-raptor".split(
-      " ",
-    );
 const BLOW = 1.5, // seconds one blow takes, and when in it the hit lands
   HIT = 0.62;
 
@@ -104,20 +83,11 @@ export async function startScene(parts: Parts): Promise<Scene> {
     onboarding = mode === "onboarding",
     small = matchMedia("(max-width: 760px)").matches,
     shadows = !small;
-  // the art first: without it there is no arena to set up. Only scene 0's hosts (and, for reduced motion's one still,
-  // their attack poses) load before the first drawing; the rest follows it.
+  // the art first: without it there is no arena to set up. Only scene 0's hosts load before the first drawing;
+  // the rest follows it, or (for reduced motion) finishes before its one still.
   const idle = new Map<string, HTMLImageElement>(),
     sheets = new Map<string, HTMLImageElement>();
-  await Promise.all([
-    ...HOST_CAST.map(async ([id]) => idle.set(id, await loadImage(`/assets/idle/${id}.png`))),
-    ...(calm
-      ? HOST_CAST.map(async ([id]) => {
-          const sheet = ATTACKS[id];
-          if (!sheet) throw new Error("no attack sheet for " + id);
-          sheets.set(id, await loadImage(sheet.url));
-        })
-      : []),
-  ]);
+  await Promise.all(HOST_CAST.map(async ([id]) => idle.set(id, await loadImage(`/assets/idle/${id}.png`))));
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -168,168 +138,13 @@ export async function startScene(parts: Parts): Promise<Scene> {
   for (const pass of [new RenderPass(scene, camera), bloom, new OutputPass(), film]) composer.addPass(pass);
 
   // ---- the cast
-  const done = new Set<string>(),
-    units = castUnits(
-      HOST_CAST.map(([id]) => id),
-      GUEST_CAST.map(([id]) => id),
-      CROWD.map(([id]) => id),
-      RAID_LOOKS,
-    );
-  /** A sprite as cubes: rows is about how many cubes tall, size overrides the cube's edge. */
-  function body(id: string, height: number, rows: number, layers: number, o: { attack?: boolean; size?: number } = {}) {
-    const image = (o.attack ? sheets : idle).get(id)!, // built only after its picture has loaded
-      cell: SpriteFrame = o.attack ? ATTACKS[id]!.cell : { x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight }; // ATTACKS holds every attack id
-    // the sheets leave empty space around a character: measure it without that
-    const tight = spriteBox(image, cell) ?? cell,
-      step = o.size ? 1 : Math.max(1, Math.round(tight.h / rows)),
-      sprite = sampleSprite(image, tight, step);
-    return new VoxelFighter(sprite, {
-      size: o.size ?? height / sprite.rows,
-      layers,
-      scatter: layers === 5 ? "rain" : "burst", // the crowd rains in, the duelists fly together
-      seed: id.length,
-      shadows,
-    });
-  }
-  type Lead = {
-    side: 1 | -1;
-    idle: VoxelFighter;
-    attack: VoxelFighter | null; // the attack pose is built after the first frame
-    root: THREE.Group;
-    label: HTMLElement;
-    x: number; // where it stands, before a blow pushes it
-    z: number;
-    hp: number;
-    shown: number; // the health bar, easing toward hp
-    built: number; // 0 to 1: its cubes flying together
-    down: boolean;
-    hopAt: number;
-  };
-  const leadById = new Map<string, Lead>();
-  function makeLead(id: string, name: string, side: 1 | -1, height: number): Lead {
-    const standing = body(id, height, 90, 7),
-      root = new THREE.Group();
-    root.add(standing.group);
-    root.scale.x = -side;
-    root.position.x = side * 1.45;
-    root.visible = onboarding;
-    scene.add(root);
-    const label = makeTag(tags, name, true);
-    const made: Lead = {
-      side,
-      idle: standing,
-      attack: null,
-      root,
-      label,
-      x: root.position.x,
-      z: 0,
-      hp: 100,
-      shown: 100,
-      built: onboarding ? 1 : 0,
-      down: false,
-      hopAt: -9,
-    };
-    leadById.set(id, made);
-    return made;
-  }
-  function addAttack(id: string, lead: Lead) {
-    const attack = body(id, 0, 90, 7, { attack: true, size: lead.idle.size });
-    attack.update(1);
-    attack.group.visible = false;
-    lead.root.add(attack.group);
-    lead.attack = attack;
-  }
-  const hostList = HOST_CAST.map(([id, name, side, height]) => makeLead(id, name, side, height));
-  const [host0, host1] = hostList;
-  if (!host0 || !host1) throw new Error("the start scene needs two hosts");
-  const hosts: [Lead, Lead] = [host0, host1],
-    guestList: Lead[] = [],
-    everyone: Lead[] = [...hosts];
-  let guests: [Lead, Lead] | null = null;
-  if (calm)
-    for (const [id] of HOST_CAST) {
-      const host = leadById.get(id);
-      if (host) addAttack(id, host);
-      done.add("attack:" + id);
-    }
-  type Crowd = {
-    f: VoxelFighter;
-    x: number;
-    z: number;
-    i: number;
-    label: HTMLElement;
-    hopAt: number;
-    from: number; // when it starts to rain in: a late one still assembles instead of popping up
-  };
-  type Raider = { group: THREE.Group; delay: number; landed: boolean; face: number; seed: number };
-  const crowd: Crowd[] = [],
-    raiders: Raider[] = [],
-    looks: THREE.InstancedMesh[] = [];
-  let builtLooks = 0,
-    leads: [Lead, Lead] = hosts;
-  const builders = new Map<string, () => void>();
-  for (const [id] of HOST_CAST)
-    builders.set("attack:" + id, () => {
-      const lead = leadById.get(id);
-      if (lead) addAttack(id, lead);
-    });
-  for (const [id, name, side, height] of GUEST_CAST) {
-    builders.set("guest:" + id, () => {
-      const lead = makeLead(id, name, side, height);
-      guestList.push(lead);
-      guestList.sort((a, b) => a.side - b.side); // pictures arrive in any order; the left fighter comes first
-      everyone.push(lead);
-      const [first, second] = guestList;
-      if (guestList.length === GUEST_CAST.length && first && second) guests = [first, second];
-    });
-    builders.set("attack:" + id, () => {
-      const lead = leadById.get(id);
-      if (lead) addAttack(id, lead);
-    });
-  }
-  for (const [i, [id, name, x, z]] of CROWD.entries())
-    builders.set("crowd:" + id, () => {
-      const f = body(id, 1.45, 48, 5);
-      f.group.position.set(x, 0, z);
-      f.group.rotation.y = -x * 0.13;
-      if (x > 0) f.group.scale.x = -1;
-      scene.add(f.group);
-      crowd.push({ f, x, z, i, label: makeTag(tags, name), hopAt: -9, from: Math.max(1 + i * 0.12, now) });
-      crowd.sort((a, b) => a.i - b.i); // LOOTERS counts them in this order, whichever picture came first
-    });
-  for (const [lookIndex, id] of RAID_LOOKS.entries())
-    builders.set("raid:" + id, () => {
-      const f = body(id, 1.05, 30, 4);
-      f.update(1);
-      looks[lookIndex] = f.mesh;
-      if (++builtLooks < RAID_LOOKS.length) return;
-      // raiders share one set of cubes per look, so 40 of them stay cheap; built in index order so streaks line up
-      for (let i = 0; i < RAIDERS; i++) {
-        const look = looks[i % RAID_LOOKS.length];
-        if (!look) continue;
-        const mesh = new THREE.InstancedMesh(look.geometry, look.material, 1);
-        mesh.instanceMatrix = look.instanceMatrix;
-        mesh.instanceColor = look.instanceColor;
-        mesh.count = look.count;
-        mesh.frustumCulled = false;
-        mesh.castShadow = shadows;
-        // a sunflower spread fills the round floor evenly
-        const angle = i * 2.39996,
-          r = 0.55 + 2.55 * Math.sqrt((i + 0.5) / RAIDERS),
-          group = new THREE.Group();
-        group.add(mesh);
-        group.position.set(Math.cos(angle) * r, 0, Math.sin(angle) * r * 0.95 + 0.1);
-        group.rotation.y = between(-0.35, 0.35);
-        group.visible = false;
-        scene.add(group);
-        const delay = 0.8 + i * 0.075 + between(0, 0.12);
-        raiders[i] = { group, delay, landed: false, face: i % 2 ? -1 : 1, seed: between(0, 6) };
-      }
-    });
+  let now = 0; // the arena's clock: it slows down for a hard hit
+  const cast = createCastBuild({ scene, tags, idle, sheets, shadows, onboarding, now: () => now }),
+    { units, builders, hosts, everyone, crowd, raiders, guests } = cast;
+  let leads: [Lead, Lead] = hosts;
 
   // ---- the story
-  let now = 0, // the arena's clock: it slows down for a hard hit
-    slow = 1,
+  let slow = 1,
     shake = 0,
     flash = 0,
     beat = -1,
@@ -373,7 +188,8 @@ export async function startScene(parts: Parts): Promise<Scene> {
     beat = next;
     beatAt = now;
     chestStep = 0;
-    leads = onboarding ? hosts : beat === GUESTS && guests ? guests : hosts;
+    const guestPair = guests();
+    leads = onboarding ? hosts : beat === GUESTS && guestPair ? guestPair : hosts;
     for (const f of everyone)
       if (!leads.includes(f)) {
         f.root.visible = false;
@@ -563,7 +379,7 @@ export async function startScene(parts: Parts): Promise<Scene> {
     const cheering = overAt > 0 && now - overAt < 2.6;
     for (const c of crowd) {
       const hop = now - c.hopAt,
-        fighting = beat === GUESTS && Boolean(guests?.some((g) => g.label.textContent === c.label.textContent));
+        fighting = beat === GUESTS && Boolean(guests()?.some((g) => g.label.textContent === c.label.textContent));
       c.f.group.visible = !fighting; // dax and suki are in the ring
       if (draw) c.f.update(range(now, c.from, c.from + 1.6));
       c.f.group.position.y =
@@ -743,15 +559,14 @@ export async function startScene(parts: Parts): Promise<Scene> {
 
   let stopped = false,
     seen = true,
-    last = 0,
-    cancelCast = () => {};
+    last = 0;
   const pace = pacer();
   const quit = new AbortController(),
     { signal } = quit;
   function stop() {
     if (stopped) return;
     stopped = true;
-    cancelCast();
+    loader.stop();
     quit.abort();
     sizes.disconnect();
     sight.disconnect();
@@ -775,113 +590,18 @@ export async function startScene(parts: Parts): Promise<Scene> {
     }
   }
   // The rest of the cast loads and builds after the first drawing: pictures in parallel, bodies one per idle slice.
-  function unitImage(unit: CastUnit) {
-    const at = unit.key.indexOf(":"),
-      kind = unit.key.slice(0, at),
-      id = unit.key.slice(at + 1);
-    if (kind === "attack") {
-      const sheet = ATTACKS[id];
-      if (!sheet) throw new Error("no attack sheet for " + id);
-      return { map: sheets, id, url: sheet.url };
-    }
-    return { map: idle, id, url: `/assets/idle/${id}.png` };
-  }
-  const imageReady = (unit: CastUnit) => {
-    const { map, id } = unitImage(unit);
-    return map.has(id);
-  };
+  const loader = createCastLoader({
+    units,
+    builders,
+    idle,
+    sheets,
+    progress,
+    onError: (error) => {
+      if (error !== undefined) reportError(error);
+      fail();
+    },
+  });
   const targetScene = () => Math.round(clamp(progress() / 4) * 4);
-  const castReady = (scene: number) => missingCast(units, done, scene).length === 0;
-  function runUnit(unit: CastUnit) {
-    const build = builders.get(unit.key);
-    if (!build) return false;
-    build();
-    done.add(unit.key);
-    return true;
-  }
-  let pumpQueued = false,
-    cancelIdle: (() => void) | null = null,
-    calmPending = false;
-  function schedulePump(urgent = false) {
-    if (stopped || pumpQueued || done.size >= units.length) return;
-    pumpQueued = true;
-    let idleId: number | undefined,
-      timerId: number | undefined,
-      finished = false;
-    const run = () => {
-      if (finished) return;
-      finished = true;
-      if (idleId !== undefined) cancelIdleCallback(idleId);
-      clearTimeout(timerId);
-      pumpQueued = false;
-      cancelIdle = null;
-      pump();
-    };
-    if (!urgent && typeof requestIdleCallback === "function") idleId = requestIdleCallback(run, { timeout: 100 });
-    // the timer keeps the build moving when the page is busy enough that idle callbacks never run
-    timerId = setTimeout(run, urgent ? 0 : 50);
-    cancelIdle = () => {
-      finished = true;
-      if (idleId !== undefined) cancelIdleCallback(idleId);
-      clearTimeout(timerId);
-      pumpQueued = false;
-    };
-  }
-  function pump() {
-    if (stopped) return;
-    const unit = nextCastUnit(units, done, progress(), imageReady);
-    let built = false;
-    if (unit) {
-      try {
-        built = runUnit(unit);
-      } catch (error) {
-        reportError(error);
-        fail();
-        return;
-      }
-      if (stopped) return;
-    }
-    if (calmPending) {
-      const scene = targetScene();
-      if (scene === beat) calmPending = false;
-      else if (castReady(scene)) {
-        calmPending = false;
-        safely(() => still());
-      }
-    }
-    if (built) schedulePump();
-  }
-  cancelCast = () => {
-    cancelIdle?.();
-    cancelIdle = null;
-    pumpQueued = false;
-  };
-  function startRest() {
-    if (stopped) return;
-    for (const unit of units) {
-      if (done.has(unit.key)) continue;
-      let target: ReturnType<typeof unitImage>;
-      try {
-        target = unitImage(unit);
-      } catch (error) {
-        reportError(error);
-        fail();
-        return;
-      }
-      if (target.map.has(target.id)) continue;
-      loadImage(target.url).then(
-        (img) => {
-          if (stopped) return;
-          target.map.set(target.id, img);
-          schedulePump();
-        },
-        () => {
-          if (!stopped) fail();
-        },
-      );
-    }
-    schedulePump();
-  }
   const sizes = new ResizeObserver(() =>
       safely(() => {
         resize();
@@ -894,21 +614,7 @@ export async function startScene(parts: Parts): Promise<Scene> {
     });
   canvas.addEventListener("webglcontextlost", fail, { signal });
   document.addEventListener("visibilitychange", () => (last = 0), { signal });
-  if (calm)
-    addEventListener(
-      "scroll",
-      () => {
-        const scene = targetScene();
-        if (scene === beat) return;
-        if (castReady(scene)) safely(() => still());
-        else {
-          calmPending = true;
-          schedulePump(true);
-        }
-      },
-      { signal, passive: true },
-    );
-  else
+  if (!calm)
     addEventListener(
       "pointermove",
       (e) => {
@@ -922,9 +628,8 @@ export async function startScene(parts: Parts): Promise<Scene> {
     if (stopped) return;
     requestAnimationFrame(loop);
     if (!seen || document.hidden) return;
-    if (!castReady(targetScene())) {
+    if (!loader.ready(targetScene())) {
       last = time;
-      schedulePump();
       return; // never draw a scene whose cast is still missing
     }
     const gap = last ? time - last : 16;
@@ -935,20 +640,27 @@ export async function startScene(parts: Parts): Promise<Scene> {
     if (next === quality) return;
     setQuality(next);
   }
-  if (calm && !castReady(targetScene())) {
-    safely(resize);
-    calmPending = true;
+  if (calm) {
+    await loader.loadAll();
+    if (stopped) throw new Error("the arena could not draw");
+    safely(() => {
+      resize();
+      still();
+    });
   } else
     safely(() => {
       resize();
-      if (calm) still();
-      else step(0.001);
+      step(0.001);
     });
   if (stopped) throw new Error("the arena could not draw");
+  if (calm)
+    addEventListener("scroll", () => Math.round(progress()) !== beat && safely(still), { signal, passive: true });
   sizes.observe(canvas);
   sight.observe(canvas);
-  if (!calm) requestAnimationFrame(loop);
-  startRest();
+  if (!calm) {
+    requestAnimationFrame(loop);
+    loader.startRest();
+  }
 
   const call = (name: string) => setTagText(hosts[0].label, name);
   let lightAt: arena3d.LightLevel = initialLight ?? 0;
