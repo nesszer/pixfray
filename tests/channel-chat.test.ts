@@ -1,6 +1,7 @@
 // ChannelRoom tests: quick duels, giving, daily and check-in words, dollars and account age.
 // Run with: node --import ./tests/register.ts --test tests/channel-chat.test.ts
 import test, { type TestContext } from "node:test";
+import { streamNews } from "../server/room-economy.ts";
 import assert from "node:assert/strict";
 import type { SQLInputValue } from "node:sqlite";
 import { LATEST_RELEASE } from "../server/release.ts";
@@ -773,6 +774,111 @@ test("dollars: paid once per finished duel and hidden until the stream shows it;
   await r.reply("u4", "dan", "accept");
   const second = must(r.state().duels.findLast((d) => d.status === "completed"));
   assert.deepEqual(Object.values(must(second.payout)), [1], "no win payout at 0; the loser gets 1");
+});
+
+test("a duel uses a live answer up to 5 minutes old at once and refreshes it behind; an offline or older one waits", async (t) => {
+  const fake = helixRoom(t, true);
+  const r = fake.r as BotRoom;
+  r.lookupAccount = async () => 1; // old accounts: only the stream lookup is held below
+  await r.connectChat("sub-bot");
+  await r.saveAll("alice", "bob");
+  await Promise.all(r.ctx.waited.splice(0));
+  const live = { id: "s1", startedAt: 1 };
+  const answer = (id: string) => Response.json({ data: [{ id, type: "live", started_at: "2026-10-04T10:00:00Z" }] });
+  const streams = () => fake.calls.filter((u) => u.includes("/helix/streams?user_login=nesszerra")).length;
+  let release: (res: Response) => void = () => {};
+  const held = new Promise<Response>((done) => {
+    release = done;
+  });
+  r.liveCache = { at: Date.now() - 120_000, stream: live };
+  fake.helix = () => held; // Twitch hasn't answered: a command that waited would never reply
+  await r.reply("u1", "alice", "challenge", "bob");
+  assert.match(await r.reply("u2", "bob", "accept"), /Fight on: alice/);
+  assert.equal(r.state().duels.find((d) => d.status === "completed")?.unrated, undefined, "still a live duel");
+  release(answer("s2"));
+  await Promise.all(r.ctx.waited.splice(0));
+  assert.equal(streams(), 1, "both commands share one refresh");
+  assert.equal(r.liveCache?.stream?.id, "s2");
+
+  r.liveCache = { at: Date.now() - 120_000, stream: live };
+  fake.helix = () => new Response("down", { status: 503 });
+  assert.equal((await streamNews(r, "nesszerra", "!accept", Date.now()))?.id, "s1");
+  await Promise.all(r.ctx.waited.splice(0));
+  assert.equal(r.liveCache?.stream?.id, "s1", "a failed refresh keeps the answer");
+  assert.ok((await r.logs("warn")).some((x) => /live check failed/.test(x.message)));
+
+  fake.helix = () => answer("s3");
+  for (const [stale, why] of [
+    [{ at: Date.now() - 120_000, stream: null }, "offline: a stream may have started"],
+    [{ at: Date.now() - 301_000, stream: live }, "live, but over 5 minutes old"],
+  ] as const) {
+    r.liveCache = stale;
+    assert.equal((await streamNews(r, "nesszerra", "!accept", Date.now()))?.id, "s3", why);
+  }
+});
+
+test("a save-time account lookup cut off by a restart leaves the age unchecked so the next command asks again", async (t) => {
+  const fake = helixRoom(t, true);
+  // helixRoom returns the base room type; the bot test needs BotRoom's methods.
+  const r = fake.r as BotRoom;
+  fake.helix = (url) =>
+    url.includes("/helix/streams")
+      ? Response.json({ data: [{ id: "s1", type: "live", started_at: "2026-10-04T10:00:00Z" }] })
+      : Response.json({ data: [], pagination: {} });
+  // Hold the save-time lookups forever, as an isolate cut off mid-lookup would.
+  const looked: string[] = [];
+  r.lookupAccount = (id) => {
+    looked.push(id);
+    return new Promise(() => {});
+  };
+  await r.saveAll("alice", "bob");
+  await r.connectChat("sub-bot");
+  // A new isolate: the in-memory map is gone, and Twitch now answers that both accounts are 2 days old.
+  r.ageLookups = undefined;
+  looked.length = 0;
+  r.lookupAccount = async (id) => {
+    looked.push(id);
+    return Date.now() - 2 * 86_400_000;
+  };
+  await r.reply("u1", "alice", "challenge", "bob");
+  assert.match(await r.reply("u2", "bob", "accept"), /under 7 days old/);
+  assert.deepEqual(looked, ["u1", "u2"], "the next commands asked again instead of trusting checked_at");
+  const duel = r.state().duels.findLast((d) => d.status === "completed");
+  assert.equal(duel?.unrated, "new_account");
+  const rows = r.sql("SELECT wins, losses, dollars FROM profiles ORDER BY user_id");
+  assert.deepEqual(
+    rows.map((x) => x.wins + x.losses + x.dollars),
+    [0, 0],
+  );
+  assert.ok(Number(must(r.sql("SELECT account_checked_at AS at FROM profiles WHERE user_id = 'u1'")[0]).at) > 0);
+});
+
+test("a late background live refresh never overwrites a newer stream answer", async (t) => {
+  const fake = helixRoom(t, true);
+  // helixRoom returns the base room type; the bot test needs BotRoom's methods.
+  const r = fake.r as BotRoom;
+  r.lookupAccount = async () => 1; // old accounts
+  await r.connectChat("sub-bot");
+  await r.saveAll("alice", "bob");
+  await Promise.all(r.ctx.waited.splice(0));
+  const live = { id: "s1", startedAt: 1 };
+  const answer = (id: string) => Response.json({ data: [{ id, type: "live", started_at: "2026-10-04T10:00:00Z" }] });
+  let release: (res: Response) => void = () => {};
+  const held = new Promise<Response>((done) => {
+    release = done;
+  });
+  r.liveCache = { at: Date.now() - 120_000, stream: live };
+  fake.helix = (url) => (url.includes("/helix/streams") ? held : Response.json({ data: [], pagination: {} }));
+  await r.reply("u1", "alice", "challenge", "bob"); // starts the stale-cache refresh, held
+  // A foreground live check (!checkin) stores a newer stream answer while the refresh is still pending.
+  fake.helix = (url) => (url.includes("/helix/streams") ? answer("s2") : Response.json({ data: [], pagination: {} }));
+  assert.match(await r.reply("u1", "alice", "checkin"), /checked in/);
+  assert.equal(r.liveCache?.stream?.id, "s2");
+  release(Response.json({ data: [] })); // the late refresh says offline
+  await Promise.all(r.ctx.waited.splice(0));
+  assert.equal(r.liveCache?.stream?.id, "s2", "the late offline refresh did not overwrite the newer answer");
+  assert.match(await r.reply("u2", "bob", "accept"), /Fight on: alice/);
+  assert.equal(r.state().duels.findLast((d) => d.status === "completed")?.unrated, undefined, "still a live duel");
 });
 
 test("!checkin asks Twitch whether the channel is live, keeps the answer a minute, and says try again when Twitch fails", async (t) => {

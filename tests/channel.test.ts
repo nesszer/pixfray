@@ -719,10 +719,37 @@ test("account age: looked up once per fighter; a duel with an account under 7 da
   const records = r.sql("SELECT wins, losses, dollars FROM profiles").map((p) => p.wins + p.losses + p.dollars);
   assert.deepEqual(records, [0, 0, 0]);
   await r.devChat("b1", "testbot_a", "hi");
-  assert.deepEqual(looked, ["b1", "b2"], "a known age is not looked up again");
+  assert.deepEqual(looked, ["b1", "b2", "b3"], "looked up once each, when they saved");
   assert.equal((await r.devChat("b3", "testbot_c", "hi")).status, 200, "a failed lookup does not block chat");
   await r.devChat("b3", "testbot_c", "hi again");
-  assert.deepEqual(looked, ["b1", "b2", "b3"], "a failed lookup waits an hour before retrying");
+  assert.deepEqual(
+    looked,
+    ["b1", "b2", "b3", "b3"],
+    "asked again after the save's lookup failed, then a failed lookup waits an hour before retrying",
+  );
+});
+
+test("account age: a save starts the lookup without waiting; a command during it waits for that same answer", async () => {
+  const r = room({ ...DEV, TWITCH_CLIENT_ID: "cid" }, { quick: true });
+  let finish: (at: number) => void = () => {};
+  const looked: string[] = [];
+  r.lookupAccount = (id) => {
+    looked.push(id);
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  };
+  assert.equal((await r.save("b1", "testbot_a")).status, 200, "the save answers while the lookup runs");
+  assert.deepEqual(looked, ["b1"]);
+  let answered = false;
+  const chat = r.devChat("b1", "testbot_a", "hi").then(() => (answered = true));
+  await new Promise((go) => setTimeout(go, 20));
+  assert.equal(answered, false, "a new account can't slip a command in before its age is known");
+  finish(Date.now() - 400 * 86_400_000);
+  await chat;
+  await Promise.all(r.ctx.waited.splice(0));
+  assert.deepEqual(looked, ["b1"], "one lookup for both");
+  assert.ok(Number(must(r.sql("SELECT account_created_at AS at FROM profiles WHERE user_id = 'b1'")[0]).at) > 0);
 });
 
 test("overlay sockets: one network is capped; a full room drops the oldest viewer socket, never an overlay", async () => {

@@ -61,7 +61,7 @@ import { json, refuse } from "./http.ts";
 import { restrictedConfigKeys } from "./config-roles.ts";
 import { overlayProgress, replayWelcome } from "./setup-steps.ts";
 import type { JsonObject, Look, ProfileRow, SavedProfile } from "./room-shared.ts";
-import { noteBotSent } from "./room-bot.ts";
+import { checkAccountAge, noteBotSent } from "./room-bot.ts";
 import { botCommands, editBotCommands } from "./room-commands.ts";
 import { count } from "./tracker.ts";
 import { ingestChat, runLocalChat } from "./local-chat.ts";
@@ -297,6 +297,7 @@ const ROUTES: { [route: string]: Handler } = {
       const error = result.reason === "identity_mismatch" ? "profile identity mismatch" : result.reason;
       return json({ error }, result.status || 400);
     }
+    room.ctx.waitUntil(checkAccountAge(room, actorId, true)); // the save doesn't wait; the first command finds the answer
     logRoomEvent(room, "command", `${login} saved profile`, { ...logCtx, reason: "saved" });
     room.broadcast(result.state);
     await room.scheduleAlarm(result.state);

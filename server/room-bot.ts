@@ -767,10 +767,14 @@ function botStatusLine(
 }
 
 // A saved fighter's Twitch account age, asked once (again after ACCOUNT_RETRY_MS while Twitch doesn't answer).
-export async function checkAccountAge(room: ChannelRoom, userId: unknown): Promise<void> {
+// A save starts it too (atSave), so the first command rarely waits; one that comes while it runs waits for the same
+// answer, and one after a failed save-time lookup asks again at once.
+export async function checkAccountAge(room: ChannelRoom, userId: unknown, atSave = false): Promise<void> {
   const id = validUserId(userId),
     sql = room.ctx.storage.sql,
-    now = Date.now();
+    now = Date.now(),
+    running = (room.ageLookups ??= new Map());
+  if (running.has(id)) return running.get(id);
   if (!id || !room.env?.TWITCH_CLIENT_ID) return;
   const row = sql
     .exec<Pick<ProfileTable, "account_created_at" | "account_checked_at">>(
@@ -779,14 +783,24 @@ export async function checkAccountAge(room: ChannelRoom, userId: unknown): Promi
     )
     .toArray()[0];
   if (!row || row.account_created_at > 0 || now - row.account_checked_at < ACCOUNT_RETRY_MS) return;
-  sql.exec("UPDATE profiles SET account_checked_at = ? WHERE user_id = ?", now, id);
-  try {
-    const at = await room.lookupAccount(id);
-    if (at > 0) sql.exec("UPDATE profiles SET account_created_at = ? WHERE user_id = ?", at, id);
-  } catch (error) {
-    // anything can be thrown
-    logRoomEvent(room, "warn", `account age lookup failed: ${errorText(error, 80)}`, { userId: id });
-  }
+  const lookup = (async () => {
+    let at = 0;
+    try {
+      try {
+        at = await room.lookupAccount(id);
+      } catch (error) {
+        // anything can be thrown
+        logRoomEvent(room, "warn", `account age lookup failed: ${errorText(error, 80)}`, { userId: id });
+      }
+      if (at > 0)
+        sql.exec("UPDATE profiles SET account_created_at = ?, account_checked_at = ? WHERE user_id = ?", at, now, id);
+      else if (!atSave) sql.exec("UPDATE profiles SET account_checked_at = ? WHERE user_id = ?", now, id);
+    } finally {
+      running.delete(id);
+    }
+  })();
+  running.set(id, lookup);
+  await lookup;
 }
 
 // Of these user ids, the ones whose Twitch account is younger than NEW_ACCOUNT_MS. Unknown ages count as old.

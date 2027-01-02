@@ -809,7 +809,10 @@ Viewer sprites (server/sprites.ts):
   cannot duel again for `rematchDelayMs`.
 - A quick duel (the default) is rolled at once: turns alternate, challenger first; a d6 per swing gives a crit of 50% maxHp on 6, a hit of 34% on 5, a miss on 3-4 and a defender counter of 34% on 1-2. Each of those blows is scaled by 1 + 0.2 × (2u − 1) before power and guard, with u from roll slot 5 (the room sends 144 rolls, 6 slots of 24, and a missing roll falls back to a seeded hash); sudden death still takes all remaining hp. After 12 rolls more hp wins; equal hp goes to sudden death (the next blow wins). A winner at full hp gets +3 Elo (flawless). The result stays off chat until the stream has shown it: the duel gets `revealAt` = settle time + 2200 ms + 1800 ms per roll + 500 ms + `streamDelayMs` (the channel's stream delay, 6000 by default). Until then the chat reply is only "Fight on: A (1012) vs B (988)! Watch the stream for the winner." (each fighter's Elo from before the fight, left out for an unrated duel; a duel that isn't quick says "Duel on: A (1012) vs B (988)!"), and `!ranks`, `/api/leaderboard`, `/api/profile` and `/api/looks` show both fighters' numbers from before the fight (their rank is worked out on those numbers), with full hp and no `respawnAt`; `POST /api/profile` answers with the same masked numbers. Any challenge that involves either fighter answers `result_hidden` ("That fight is still playing on stream."), the same for winner and loser, so a third viewer can't probe who lost; the pair itself gets `rematch_cooldown`. The overlay shows the knockout and the Elo change at the end of the replay (no winner banner); where the PixFray bot reads chat (`chat.bot`), it posts the result line. `/api/state`, the live websocket and the admin snapshot are not masked, because the overlay and mods need them, so anyone who opens the overlay page sees the result before the stream does. The masking keeps chat replies and ranks from spoiling the stream; it does not keep the result secret.
 - Unrated duels: the room asks whether the channel is live (`currentStream`, cached 60 s) before each `!fight`,
-  `!accept` or `!rematch` and passes the answer as the command's `stream`; game.ts keeps it in `state.stream`
+  `!accept` or `!rematch` and passes the answer as the command's `stream`; a fresh cached answer (less than 60 s old) is used
+  as is; otherwise, for these commands, a "live" answer up to 5 minutes old is used at once and refreshed in the background
+  (a failed refresh is logged and keeps it), while an offline answer past its minute or a live answer over 5 minutes old
+  is asked again first; game.ts keeps it in `state.stream`
   (`{id, startedAt}` or `null`). If Twitch doesn't answer, the last answer stays; before any answer duels count as
   live. A duel while the channel is offline is `unrated:"offline"` and pays nothing. The same two fighters get
   `pairRankedPerStream` (0 = no limit, the default) ranked duels per live stream; the next ones that stream are
@@ -820,7 +823,8 @@ Viewer sprites (server/sprites.ts):
   The reason checks run in that order: bot, offline, new account, pair limit. An unrated duel is played and shown and
   still sets the rematch lock, the KO and `lastOpponentId`, but changes no Elo, wins or losses (`ratings` deltas are
   0, no flawless bonus). The room asks Twitch for a saved fighter's account age once, when the fighter chats or
-  saves, and retries after an hour if Twitch doesn't answer; an unknown age counts as old (fails open). The "Fight
+  saves (a save doesn't wait for it; a command that comes while it runs does, and the first one after a save's failed lookup
+  asks again), and retries after an hour if Twitch doesn't answer; an unknown age counts as old (fails open). The "Fight
   on" and result replies add "Just for fun (stream offline): no rank or dollars.", "Just for fun (a Twitch account
   under 7 days old): no Elo or dollars." or "Just for fun (PixFray bot): no Elo or dollars." or "Just for fun (ranked limit for this pair reached): no Elo, pays half,
   ranked again next stream."
