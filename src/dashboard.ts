@@ -2,7 +2,6 @@
 // Each part lives in src/dashboard/; this entry wires the tabs and loads the page.
 import { api, $, tabKey, CHANNEL, CHANNEL_PICKED, applyChannel } from "./ui.ts";
 import { skyBackdrop } from "./scrub.ts";
-import { initSpriteMaker } from "./sprite-maker.ts";
 import { parseAnswer, parseProfileOrNone, parseSession, parseShop, parseStateConfig, parseAccess } from "./parse.ts";
 import type { Profile } from "./parse.ts";
 import { state, KINDS, emptyOwned, loadoutOf, entryOf, signedIn } from "./dashboard/state.ts";
@@ -228,7 +227,9 @@ async function init() {
   if (!restoreDraft()) loadOthers();
   loadLeaderboard();
   loadCrown();
-  if (signedIn() && !state.off) initSpriteMaker({ onChange: reloadCharacters });
+  // Loaded on sign-in so signed-out visits never fetch the sprite code; the worker starts on the first picture.
+  if (signedIn() && !state.off)
+    void import("./sprite-maker.ts").then(({ initSpriteMaker }) => initSpriteMaker({ onChange: reloadCharacters }));
 }
 // The viewer removed their approved sprite: the server put fighters wearing it back on the default character.
 // ?fresh=1: the edge copy of the catalog may still list the removed sprite.

@@ -132,7 +132,6 @@ function drawSource() {
 
 // Finding the subject can take a second, so the sprite is built in a worker and the page stays responsive. A newer
 // build replaces an older one still running: only the answer to the latest job is used.
-const worker = new Worker(new URL("./sprite-worker.ts", import.meta.url), { type: "module" });
 let job = 0,
   readSeq = 0;
 type Walk = { still: Img; sheet: Img };
@@ -229,7 +228,7 @@ function poseTool() {
     }
     const b = walkBuild;
     walkBuild = null;
-    worker.postMessage({
+    spriteTool().postMessage({
       kind: "walk",
       id: b.id,
       img: b.img,
@@ -262,53 +261,60 @@ function startWalk(build: { id: number; img: Img; tap: Float32Array }, cut: Img)
   armPoseTimer(build.id);
   w.postMessage({ id: build.id, img: build.img } satisfies PoseJob);
 }
-worker.onmessage = ({ data }: MessageEvent<SpriteReply>) => {
-  if (data.kind === "walk") {
+// Created on the first picture, so a page view that never loads one doesn't fetch or start the worker.
+let worker: Worker | null = null;
+function spriteTool() {
+  if (worker) return worker;
+  const w = new Worker(new URL("./sprite-worker.ts", import.meta.url), { type: "module" });
+  w.onmessage = ({ data }: MessageEvent<SpriteReply>) => {
+    if (data.kind === "walk") {
+      if (data.id !== job) return;
+      clearPoseTimer();
+      walkBuild = null;
+      s.walkBusy = false;
+      if (data.walk) {
+        s.walk = data.walk;
+        showWalk(data.walk);
+        setStatus(walkStatus, "Walk ready. A mod checks it before it shows.", "ok");
+      } else {
+        s.walk = null;
+        cancelWalk();
+        setStatus(walkStatus, WALK_REFUSED, "warning");
+      }
+      render();
+      return;
+    }
     if (data.id !== job) return;
-    clearPoseTimer();
-    walkBuild = null;
-    s.walkBusy = false;
-    if (data.walk) {
-      s.walk = data.walk;
-      showWalk(data.walk);
-      setStatus(walkStatus, "Walk ready. A mod checks it before it shows.", "ok");
+    const build = currentBuild;
+    currentBuild = null;
+    s.sprite = data.sprite;
+    if (!s.sprite) {
+      setStatus(
+        status,
+        s.prob
+          ? "Nothing was found where you tapped. Tap your subject again, or clear the tap."
+          : "Nothing was left after removing the background. Untick Remove the background, or try another picture.",
+        "warning",
+      );
+      syncWalkStatus();
+    } else if (build?.wantWalk && build.tap && data.cut) {
+      startWalk({ id: build.id, img: build.img, tap: build.tap }, data.cut);
     } else {
-      s.walk = null;
-      cancelWalk();
-      setStatus(walkStatus, WALK_REFUSED, "warning");
+      syncWalkStatus();
     }
     render();
-    return;
-  }
-  if (data.id !== job) return;
-  const build = currentBuild;
-  currentBuild = null;
-  s.sprite = data.sprite;
-  if (!s.sprite) {
-    setStatus(
-      status,
-      s.prob
-        ? "Nothing was found where you tapped. Tap your subject again, or clear the tap."
-        : "Nothing was left after removing the background. Untick Remove the background, or try another picture.",
-      "warning",
-    );
+  };
+  w.onerror = () => {
+    job++;
+    currentBuild = null;
+    cancelWalk();
     syncWalkStatus();
-  } else if (build?.wantWalk && build.tap && data.cut) {
-    startWalk({ id: build.id, img: build.img, tap: build.tap }, data.cut);
-  } else {
-    syncWalkStatus();
-  }
-  render();
-};
-worker.onerror = () => {
-  job++;
-  currentBuild = null;
-  cancelWalk();
-  syncWalkStatus();
-  setStatus(walkStatus, ""); // a failed build is not a walk in progress
-  setStatus(status, "The sprite couldn't be made. Reload the page and try again.", "error");
-  render();
-};
+    setStatus(walkStatus, ""); // a failed build is not a walk in progress
+    setStatus(status, "The sprite couldn't be made. Reload the page and try again.", "error");
+    render();
+  };
+  return (worker = w);
+}
 
 function rebuild() {
   const from = s.redrawn || s.source,
@@ -330,7 +336,7 @@ function rebuild() {
       ...(tap && { tap }),
       ...(wantWalk && { wantCut: true }),
     };
-    worker.postMessage(msg);
+    spriteTool().postMessage(msg);
   }
   syncWalkStatus();
   render();
