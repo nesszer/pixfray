@@ -15,6 +15,53 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.48.0 - 2027-01-02
+
+A chat boss also comes by itself: every 45 to 60 minutes while the channel is live and at least 3 people are watching.
+
+- `server/boss.ts`, `server/room-boss.ts`, `server/channel.ts`, `server/room-parking.ts`: a boss timer (`boss_fight.auto_at`, alarm reason `boss_auto`) beside the loot timer. It never opens during a loot drop or another boss, shares the 5-a-day limit with `!boss`, starts over after any boss, and is parked while the channel is offline.
+- `server/eventsub.ts`, `server/chat-adapter.ts`: the live check also returns Twitch's viewer count.
+- `src/admin/rules.ts`: the "Bosses come by themselves" switch (`bossAuto`, on by default) in the Chat boss group.
+- `server/config-roles.ts`: only the broadcaster or the owner can change the two boss payouts, like the other payouts; a moderator could before.
+
+The chat boss hits back, and one `!hit` keeps a fighter attacking until the fight ends.
+
+- `server/boss.ts`, `server/room-boss.ts`, `server/channel.ts`: a combat round every 4 seconds from the room's alarm. Every standing fighter attacks, then the boss knocks out a quarter of them every 2nd round, every round under 30% health. Each fighter's totals live in one `boss_fight` row, so a round costs one row write. Boss health is now 220 for each of the last fight's hitters, scaled to the fight's length.
+- `src/served/overlay-boss-strike.ts`: fighters run up and swing, and each boss winds up and strikes with its own attack animation, knockouts and a red rage look.
+- `src/served/boss-sound-styles.ts`, `src/admin/rules.ts`: the Boss sounds pick on the Rules tab (`bossSounds`: classic, deep, arcade, soft, off), and `bosssounds=` in the overlay link.
+
+Three fixes to the chat boss, found in review before it shipped.
+
+- `server/room-boss.ts`: no boss comes, by itself or with `!boss`, while duels are paused; nobody could have joined it.
+- `src/served/overlay-fx.ts`: the "Off" boss sounds also silence the hit, knockout, miss, chime and coin sounds the boss fight plays.
+- `src/served/overlay-boss.ts`: in a round with more than 12 attackers, the rest also swing and land at their own time.
+
+116 more built-in fighters and 12 new chat bosses: the Kenney reserve, Scribble shapes and Extended Enemies, the rest of the LootStrike characters, enemies and bosses, the remaining Sengoku heroes, soldiers, yokai and variants, and the Xianxia heroes, monsters, variants and bosses.
+
+- `scripts/build-characters.ts`: new Kenney packs, LootStrike enemy and boss packs, and 128 character entries.
+- `boss: true` in `characters.json` (`bossOnly` in `scripts/build-characters.ts`) marks the 12 boss-only characters: `server/boss.ts` adds them to the chat boss, and the picker, the overlay's random fighters `!avatar` and fighter saves leave them out.
+- `src/character-groups.ts`: group assignments for every new fighter.
+- `src/served/lookalikes.ts`: look-alike families for recolours and variants.
+- `docs/ASSET_LICENSES.md` and `docs/CHARACTER_RESERVE.md`: licenses and reserve status.
+- `wyMob` and `wyBoss` now mirror every Sengoku and Xianxia monster; 8 live ones (Spear Ashigaru, Warrior Monk, Fox Demon, Shadow Wolf, Pale Ghost, Thunder Bird, River Snake, Toad Spirit) faced away from their opponent.
+
+25 more cosmetics: 5 recolors (also pet colors), 6 accessories, 4 trails, 4 win effects, 3 taunts and 3 titles, all code-drawn originals.
+
+- `server/cosmetics.ts`: new ids, labels and shop prices by kind.
+- `src/served/cosmetics-accessories.ts`, `cosmetics-trails.ts`, `cosmetics-effects.ts`: drawing code, split out of `src/served/cosmetics.ts`.
+- `src/served/overlay-draw.ts`: the face mask hides on drawn knockout frames like the other face wear.
+
+33 more hats (41 total), drawn in code like the first 8. They unlock from 0 to 19 wins, and the crown stays the last.
+
+- `server/upgrades.ts`: new hat ids, labels and wins, in unlock order.
+- `src/served/hats.ts`: a pixel grid for each new hat.
+- `tests/hat-art.test.ts`: the list and the drawings must match, and no two hats share a shape.
+
+14 more built-in pets (28 total) across all five tiers, drawn in code like the first 14.
+
+- `server/pets.ts`: new pet ids, labels, tiers and stat boosts.
+- `src/served/pets.ts`: pixel grids for Snail, Bee, Crab, Raccoon, Hedgehog, Penguin, Koala, Panda, Octopus, Elephant, Scorpion, Walrus, Unicorn and Griffin.
+
 ## 0.47.0 - 2027-01-02
 
 `!loot` can now find nothing: 25% of rolls by default, taken out of the $3-8 band so the better prizes keep their odds.
