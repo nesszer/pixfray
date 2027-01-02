@@ -328,6 +328,7 @@ export const LOOT_CLOSED = /^The loot drop flew away\./;
 export async function lootWindowWithRoll(tw: ReturnType<typeof fakeTwitch>) {
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
   await r.devLive(true);
+  await r.cfg({ lootNothingPct: 0 }); // a paying roll, so the summary names a winner
   await r.line("u2", "modmia", "!drop", { mod: true });
   await r.line("u1", "alice", "!loot");
   return { r, close: lootOpenAt(r) };
