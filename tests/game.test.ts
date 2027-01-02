@@ -1621,7 +1621,7 @@ test("upgrade points: one per win, one per third loss, plus check-in points with
   assert.equal(u.hatUnlocked("crown", 19), false);
   assert.equal(u.hatUnlocked("crown", 20), true);
   assert.equal(u.hatUnlocked("cap", 0), true);
-  assert.equal(u.hatUnlocked("sombrero", 99), false);
+  assert.equal(u.hatUnlocked("no-such-hat", 99), false);
   const withLosses = (losses: number) => u.pointsFor({ wins: 2, losses });
   assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7].map(withLosses), [2, 2, 2, 3, 3, 3, 4, 4]);
   const lr = u.upgradeRules({ wins: 4, bonus: 3, losses: 7 }, 16);

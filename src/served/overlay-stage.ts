@@ -44,6 +44,7 @@ export function setArenaSettled(v: boolean) {
 /** Hidden on stream: the Show overlay switch is off, show=0 is in the link, or the first snapshot hasn't settled yet. */
 export const overlayHidden = () => !demo && (!switches.overlayShown || (arenaEnabled && !arenaSettled));
 export const urlCap = parseCap(params.get("cap"));
+export const urlBossSounds = params.get("bosssounds"); // a style of boss-sound-styles.ts, for that link alone
 // includes() is handed the raw values (null or undefined when unset) and lets only these three strings through
 export const ANNOUNCE: (string | null | undefined)[] = ["off", "top", "bottom"];
 export const status = document.querySelector<HTMLElement>("#status");

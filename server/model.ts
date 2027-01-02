@@ -72,6 +72,9 @@ export const DEFAULT_CONFIG = {
   bossSec: 90,
   bossWinDollars: 10,
   bossLossDollars: 3,
+  // Whether a boss also comes by itself while live, every 45 to 60 minutes with 3 or more viewers (server/boss.ts).
+  bossAuto: true,
+  bossSounds: "classic", // types/boss-sounds.ts
   // Whether open overlays show anything on stream: off hides fighters, effects and sound (also off when the link has show=0).
   overlayShown: true,
   // Whether open overlays show chat bubbles and win taunts over fighters (also off when the link has bubbles=0).
@@ -108,6 +111,9 @@ export const DEFAULT_CONFIG = {
   },
 };
 export type Config = typeof DEFAULT_CONFIG;
+
+/** A channel's live stream; viewers is left out when the platform (or the test site's fake live) gives no count. */
+export type LiveStream = { id: string; startedAt: number; viewers?: number | undefined };
 
 /**
  * An active duel's idle timeout: the one in force when it started (beginDuel snapshots it in `rules`), so a mod's
@@ -436,12 +442,14 @@ export type LootShow = {
 
 /** One counted !hit on the open boss. */
 export type BossHit = { n: number; userId: string; name: string; damage: number };
+/** One combat round: every standing fighter's attack, then who the boss knocked out and for how long. */
+export type BossRound = { n: number; hits: BossHit[]; struck: string[]; downMs: number };
 /** The top hitter of a fight: most damage, a tie to whoever reached it first. */
 export type BossTop = { userId: string; name: string; damage: number };
 /** How a boss fight ended, sent to overlays on the ending push. */
 export type BossResult = { won: boolean; hitters: number; top: BossTop | null; pay: number; paid: string[] };
 /** The chat boss as overlays show it: the snapshot's boss and the live { type: "boss" } message. No fight: openedAt and
- * closesAt 0. hit and result ride only on live pushes. */
+ * closesAt 0. hit, round and result ride only on live pushes. */
 export type BossShow = {
   openedAt: number;
   closesAt: number;
@@ -450,6 +458,7 @@ export type BossShow = {
   hp: number;
   maxHp: number;
   hit?: BossHit;
+  round?: BossRound;
   result?: BossResult;
 };
 

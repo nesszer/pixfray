@@ -21,7 +21,7 @@ import {
 import { accountCreatedAt } from "./accounts.ts";
 import type { ChatLine, ChatSubscriptionSummary, ConnectChatOptions } from "./eventsub.ts";
 import type { Env } from "./env.ts";
-import type { ChatEvent, SendResult } from "./model.ts";
+import type { ChatEvent, LiveStream, SendResult } from "./model.ts";
 import type { BotMessage } from "./room-shared.ts";
 
 export type NormalizedChatEvent = {
@@ -49,7 +49,7 @@ export type ChatAdapter = {
   /** Check a channel's chat subscription, when the platform has a subscription to check. */
   checkSubscription?: (env: Env, channel: string, subscriptionId: string) => Promise<string | null>;
   /** Ask whether a channel is live. */
-  liveStream?: (env: Env, channel: string) => Promise<{ id: string; startedAt: number } | null>;
+  liveStream?: (env: Env, channel: string) => Promise<LiveStream | null>;
   /** When an account was created (ms), 0 when unknown. */
   accountCreatedAt?: (env: Env, userId: string) => Promise<number>;
   /** Connect a channel's chat subscription. */

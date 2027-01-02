@@ -61,7 +61,7 @@ test("the Twitch adapter calls the existing Helix paths", async (t) => {
     if (url.includes("/helix/chat/messages")) return Response.json({ data: [{ is_sent: true }] });
     if (url.includes("/helix/streams"))
       return Response.json({
-        data: [{ id: "stream-1", type: "live", started_at: "2026-01-01T00:00:00Z" }],
+        data: [{ id: "stream-1", type: "live", started_at: "2026-01-01T00:00:00Z", viewer_count: 12 }],
       });
     if (url.includes("/helix/eventsub/subscriptions")) return Response.json({ data: [] });
     if (url.includes("/helix/users?id=")) return Response.json({ data: [{ created_at: "2020-01-01T00:00:00Z" }] });
@@ -85,6 +85,7 @@ test("the Twitch adapter calls the existing Helix paths", async (t) => {
   assert.deepEqual(await twitch.liveStream(env, "nesszerra"), {
     id: "stream-1",
     startedAt: Date.parse("2026-01-01T00:00:00Z"),
+    viewers: 12,
   });
   assert.equal(await twitch.accountCreatedAt(env, "42"), Date.parse("2020-01-01T00:00:00Z"));
   assert.equal(await twitch.channelUserId?.(env, "nesszerra"), "42");
