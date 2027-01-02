@@ -9,9 +9,9 @@ export type Frame = Rect;
 export type Catalog = { id: string; url: string; frames: Frame[]; animations: { idle?: Frame[] } };
 export type Thumbs = Record<string, { sha256: string; width: number; height: number }>;
 
-// The built-in characters: their url is exactly /assets/<id>.png (owner and uploaded characters are not pictured).
+// The built-in characters: their url is /assets/<id>.png or the split boss idle sheet /assets/<id>-idle.png.
 export function builtIn(catalog: Catalog[]): Catalog[] {
-  return catalog.filter((e) => e.url === "/assets/" + e.id + ".png");
+  return catalog.filter((e) => e.url === "/assets/" + e.id + ".png" || e.url === "/assets/" + e.id + "-idle.png");
 }
 
 // The idle frame: animations.idle[0], else the first frame (the same frame composeLook draws).

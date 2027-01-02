@@ -196,6 +196,7 @@ async function leave(path: string) {
 type Entry = {
   id: string;
   url: string;
+  restUrl?: string;
   frames?: Frame[];
   animations?: Record<string, Frame[] | undefined>;
   fps?: number;
@@ -259,7 +260,7 @@ const ready = (url: string | undefined) => {
 };
 // A built-in character's still picture (public/assets/idle/<id>.png); uploads have none, nor failed ones.
 const idleUrl = (url: string | undefined) => {
-  const id = /^\/assets\/([^/]+)\.png$/.exec(url || "")?.[1];
+  const id = /^\/assets\/(.+?)(?:-idle)?\.png$/.exec(url || "")?.[1];
   const pic = id ? `/assets/idle/${id}.png` : undefined;
   return pic && !failedPictures.has(pic) ? pic : undefined;
 };
@@ -346,22 +347,31 @@ function drawFrame(
 ) {
   const ctx = paint(canvas, clear),
     url = entry?.url,
-    // A built-in character draws its idle picture until the sheet is loaded; only a moving sprite requests the sheet (tick).
-    sheet = idleUrl(url) ? ready(url) : loaded(url),
-    still = sheet ? null : loaded(idleUrl(url)),
+    idleFrames = entry?.animations?.idle ?? entry?.frames ?? [];
+  let useRest = Boolean(entry?.restUrl && wanted && !idleFrames.includes(wanted)),
+    sheet = idleUrl(url) ? ready(useRest ? entry?.restUrl : url) : loaded(useRest ? entry?.restUrl : url),
+    frame = wanted;
+  if (useRest && !sheet) {
+    // The rest sheet is still loading (or failed): draw the idle frame from the idle sheet meanwhile.
+    useRest = false;
+    frame = idleFrames[0];
+    sheet = idleUrl(url) ? ready(url) : loaded(url);
+  }
+  // A built-in character draws its idle picture until the sheet is loaded; only a moving sprite requests the sheet (tick).
+  const still = sheet ? null : loaded(idleUrl(url)),
     img = sheet || still,
     // The idle picture is exactly the idle still, so it is drawn whole.
-    frame = still ? { x: 0, y: 0, w: still.naturalWidth, h: still.naturalHeight } : wanted;
-  if (!entry || !frame || !img) return false;
-  const scale = at ? at.height / frame.h : Math.min(canvas.width / frame.w, canvas.height / frame.h);
-  const w = Math.round(frame.w * scale),
-    h2 = Math.round(frame.h * scale);
+    whole = still ? { x: 0, y: 0, w: still.naturalWidth, h: still.naturalHeight } : frame;
+  if (!entry || !whole || !img) return false;
+  const scale = at ? at.height / whole.h : Math.min(canvas.width / whole.w, canvas.height / whole.h);
+  const w = Math.round(whole.w * scale),
+    h2 = Math.round(whole.h * scale);
   ctx.imageSmoothingEnabled = false;
   const dw = Math.round(w * room(hat, looks)),
     dh = Math.round(h2 * room(hat, looks)),
     dx = at ? Math.round(at.cx - dw / 2) : Math.round((canvas.width - dw) / 2),
     dy = at ? Math.round(at.baseY - dh) : canvas.height - dh;
-  drawFighter(ctx, entry, img, frame, [dx, dy, dw, dh], hat, looks, 0, false);
+  drawFighter(ctx, entry, img, whole, [dx, dy, dw, dh], hat, looks, 0, false);
   return true;
 }
 // The fighter in box [x, y, w, h]: accessory back layer, the recolored body, the hat, then the accessory's front.
@@ -488,12 +498,17 @@ function tick(now: number) {
       continue;
     }
     const moving = !reducedMotion.matches && s.active() && awake();
-    // Only a moving sprite requests its sheet; a still one draws its idle picture (drawFrame).
-    if (moving && s.entry) image(s.entry.url);
+    // Only a moving sprite requests its sheets; a still one draws its idle picture (drawFrame).
+    if (moving && s.entry) {
+      image(s.entry.url);
+      if (s.entry.restUrl) image(s.entry.restUrl);
+    }
     const frames = framesFor(s.entry, moving ? s.anim : "idle");
     const index = moving && frames.length ? Math.floor(now / (1000 / (s.entry?.fps || 8))) % frames.length : 0;
-    // The key notes when the sheet arrives, so a sprite that drew its idle picture redraws once it can animate.
-    const key = [s.entry?.id, moving ? s.anim : "idle", index, !!ready(s.entry?.url)].join(":");
+    // The key notes when a sheet arrives, so a sprite that drew its idle picture redraws once it can animate.
+    const key = [s.entry?.id, moving ? s.anim : "idle", index, !!ready(s.entry?.url), !!ready(s.entry?.restUrl)].join(
+      ":",
+    );
     if (key !== s.drawn && drawFrame(s.canvas, s.entry, frames[index], s.hat, s.looks)) s.drawn = key;
     if (moving || key !== s.drawn) busy = true;
   }
@@ -634,10 +649,16 @@ export function addStage(canvas: HTMLCanvasElement) {
     const moving = !still && !effectOn,
       L = st.looks;
     const entry = st.entry,
-      img = loaded(entry?.url),
+      idleFrames = framesFor(entry, "idle"),
       frames = framesFor(entry, moving ? "walk" : effectOn ? "cheer" : "idle"),
-      first = frames[0],
+      first = frames[0];
+    let img = loaded(entry?.url),
       frame = still ? first : frames[Math.floor(now / (1000 / (entry?.fps || 8))) % frames.length];
+    if (entry?.restUrl && frame && !idleFrames.includes(frame)) {
+      const restImg = loaded(entry.restUrl);
+      if (restImg) img = restImg;
+      else frame = idleFrames[0] ?? first;
+    }
     // Where the pack stands on its chosen spots, with the head (and hat on it) setting head, above and shoulder.
     const layoutFor = (size: number) => {
       const dh = entry && img && first ? size * fitOf(entry, img, first) : size,
@@ -750,7 +771,10 @@ export function addStage(canvas: HTMLCanvasElement) {
       // a caller that names the lead but no pack replaces the whole pack: the stage never keeps a pet from the last look
       if (next.pet !== undefined && next.pets === undefined) st.pets = null;
       if (next.petSpots === undefined && (next.pets !== undefined || next.pet)) st.petSpots = [];
-      if (next.entry) image(next.entry.url).addEventListener("load", kick, { once: true });
+      if (next.entry) {
+        image(next.entry.url).addEventListener("load", kick, { once: true });
+        if (next.entry.restUrl) image(next.entry.restUrl).addEventListener("load", kick, { once: true });
+      }
       for (const pet of petPack(next.pets, next.pet))
         if (pet.url) image(pet.url).addEventListener("load", kick, { once: true });
       kick();

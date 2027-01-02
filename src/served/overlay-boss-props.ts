@@ -335,7 +335,7 @@ export function drawDragonFlyover(sprite: Sprite | undefined, m: BossMetrics, el
   const useFour = Math.floor(elapsed / 200) % 2 === 1;
   const frame = attack[Math.min(attack.length - 1, useFour ? 4 : 3)] ?? attack[0];
   if (!frame) return;
-  const img = recoloredFrame(sprite.image, frame, "", "brightness(0.15)");
+  const img = recoloredFrame(sprite.imageFor ? sprite.imageFor(frame) : sprite.image, frame, "", "brightness(0.15)");
   if (!img) return;
   const c = cellPx();
   const p = clamp01((elapsed - FLYOVER_START) / (FLYOVER_END - FLYOVER_START));

@@ -908,9 +908,11 @@ test("each of the six bosses plays its own attack frames and poses at its own ti
         animations[name] = frames.slice(cursor, cursor + n);
         cursor += n;
       }
+      // as: the Node test stub only needs the image's width and height
+      const image = { width: w * total, height: h } as unknown as HTMLImageElement;
       spritesMod.sprites.set(id, {
-        // as: the Node test stub only needs the image's width and height
-        image: { width: w * total, height: h } as unknown as HTMLImageElement,
+        image,
+        imageFor: () => image,
         loaded: true,
         failed: false,
         fps: 8,

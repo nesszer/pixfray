@@ -482,7 +482,7 @@ Not imported (checked 2026-12-04):
 | `slime` | Slime | `slime.png` | monster-slime walk, idle, attack, death (178 x 164) | 128 x 79 | walk 0-11; idle 0-7; attack 0-11; ko death 0, 3 ... 15 | attack + ko |
 | `mushroom` | Mushroom | `mushroom.png` | monster-mushroom walk, idle, attack, death (221 x 156) | 128 x 82 | walk 0-11; idle 0-7; attack 0-11; ko death 0, 3 ... 15 | attack + ko |
 | `goblin` | Goblin | `goblin.png` | monster-goblin walk, idle, attack, death (298 x 291) | 128 x 110 | walk 0-11; idle 0-7; attack 0-11; ko death 0, 3 ... 15 | attack + ko |
-| `golem` | Golem | `golem.png` | monster-golem walk, idle, attack, death (288 x 301) | 126 x 123 | walk 0-11; idle 0-7; attack 0-11; ko death 0, 3 ... 15 | attack + ko |
+| `golem` | Golem | `golem-idle.png`, `golem-rest.png` | monster-golem walk, idle, attack, death (288 x 301) | 126 x 123 | walk 0-11; idle 0-7; attack 0-11; ko death 0, 3 ... 15 | attack + ko |
 
 ## Willyee Dark Fantasy pixel pack (30 fighters, added in v14)
 
@@ -517,7 +517,7 @@ Not imported (checked 2026-12-04):
 | `hooded-assassin` | Hooded Assassin | `hooded-assassin.png` | characters/char_38, walk, idle, jump, attack1, death | 128 x 100 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
 | `red-brawler` | Red Brawler | `red-brawler.png` | characters/char_43, walk, idle, jump, attack1, death | 128 x 72 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
 | `green-sorcerer` | Green Sorcerer | `green-sorcerer.png` | characters/char_47, walk, idle, jump, attack1, death | 128 x 89 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
-| `bronze-giant` | Bronze Giant | `bronze-giant.png` | characters/char_52, walk, idle, jump, attack1, death | 126 x 82 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `bronze-giant` | Bronze Giant | `bronze-giant-idle.png`, `bronze-giant-rest.png` | characters/char_52, walk, idle, jump, attack1, death | 126 x 82 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
 | `scarf-archer` | Scarf Archer | `scarf-archer.png` | characters/char_54, walk, idle, jump, attack1, death | 128 x 104 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
 | `grave-ghoul` | Grave Ghoul | `grave-ghoul.png` | enemies/ghoul, walk, idle, attack, death | 84 x 92 | walk 0-4; idle 0-9; attack 0-9; ko death 0-9 | attack + ko |
 | `hellhound` | Hellhound | `hellhound.png` | enemies/hellhound, walk, idle, attack, death | 70 x 69 | walk 0-9; idle 0-9; attack 0-9; ko death 0-4 | attack + ko |
@@ -525,8 +525,8 @@ Not imported (checked 2026-12-04):
 | `ogre` | Ogre | `ogre.png` | enemies/ogre, walk, idle, attack, death | 90 x 113 | walk 0-9; idle 0-9; attack 0-9; ko death 0-4 | attack + ko |
 | `armored-skeleton` | Armored Skeleton | `armored-skeleton.png` | enemies/skeleton_warrior, walk, idle, attack, death | 72 x 85 | walk 0-9; idle 0-9; attack 0-9; ko death 0-4 | attack + ko |
 | `gargoyle` | Gargoyle | `gargoyle.png` | enemies/gargoyle, walk, idle, attack, death | 52 x 74 | walk 0-9; idle 0-9; attack 0-9; ko death 0-9 | attack + ko |
-| `ancient-treant` | Ancient Treant | `ancient-treant.png` | enemies/treant, walk, idle, attack, death | 88 x 103 | walk 0-9; idle 0-9; attack 0-9; ko death 0-4 | attack + ko |
-| `frost-dragon` | Frost Dragon | `frost-dragon.png` | bosses/frost_dragon, walk, idle, cleave, death | 126 x 89 | walk 0-5; idle 0-5; attack 0-4; ko death 0-3 | attack + ko |
+| `ancient-treant` | Ancient Treant | `ancient-treant-idle.png`, `ancient-treant-rest.png` | enemies/treant, walk, idle, attack, death | 88 x 103 | walk 0-9; idle 0-9; attack 0-9; ko death 0-4 | attack + ko |
+| `frost-dragon` | Frost Dragon | `frost-dragon-idle.png`, `frost-dragon-rest.png` | bosses/frost_dragon, walk, idle, cleave, death | 126 x 89 | walk 0-5; idle 0-5; attack 0-4; ko death 0-3 | attack + ko |
 | `plague-broodmother` | Plague Broodmother | `plague-broodmother.png` | bosses/plague_broodmother, walk, idle, cleave, death | 128 x 89 | walk 0-5; idle 0-5; attack 0-5; ko death 0-3 | attack + ko |
 
 ## Willyee Sengoku and Xianxia pixel packs (39 fighters, added in v15)
@@ -566,8 +566,8 @@ Not imported (checked 2026-12-04):
 | `umibozu` | Umibozu | `umibozu.png` | jp_mob_umibozu (frame folders) | 128 x 73 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
 | `spider-yokai` | Spider Yokai | `spider-yokai.png` | jp_mob_jorogumo (frame folders) | 128 x 52 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
 | `great-tengu` | Great Tengu | `great-tengu.png` | jp_boss_daitengu (frame folders) | 128 x 71 | walk 0-1; idle 0-1; attack 0-2; ko death 0-3 | attack + ko |
-| `shuten-oni` | Shuten Oni | `shuten-oni.png` | jp_boss_shutendoji (frame folders) | 128 x 84 | walk 0-1; idle 0-1; attack 0-2; ko death 0-3 | attack + ko |
-| `eight-head-serpent` | Eight Head Serpent | `eight-head-serpent.png` | jp_boss_orochi (frame folders) | 126 x 50 | walk 0-1; idle 0-1; attack 0-2; ko death 0-3 | attack + ko |
+| `shuten-oni` | Shuten Oni | `shuten-oni-idle.png`, `shuten-oni-rest.png` | jp_boss_shutendoji (frame folders) | 128 x 84 | walk 0-1; idle 0-1; attack 0-2; ko death 0-3 | attack + ko |
+| `eight-head-serpent` | Eight Head Serpent | `eight-head-serpent-idle.png`, `eight-head-serpent-rest.png` | jp_boss_orochi (frame folders) | 126 x 50 | walk 0-1; idle 0-1; attack 0-2; ko death 0-3 | attack + ko |
 | `nine-tail-fox` | Nine Tail Fox | `nine-tail-fox.png` | jp_boss_tamamo (frame folders) | 128 x 73 | walk 0-1; idle 0-1; attack 0-2; ko death 0-3 | attack + ko |
 | `serpent-maiden` | Serpent Maiden | `serpent-maiden.png` | jp_boss_kiyohime (frame folders) | 126 x 74 | walk 0-1; idle 0-1; attack 0-2; ko death 0-3 | attack + ko |
 
@@ -693,12 +693,12 @@ LootStrike_Assets.zip, Sengoku_Pixel_Pack.zip, Xianxia_Pixel_Pack_v2.1.zip (will
 | `wraith` | Wraith | `wraith.png` | 64 x 73 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
 | `rotting-zombie` | Rotting Zombie | `rotting-zombie.png` | 74 x 76 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
 | `goblin-brawler` | Goblin Brawler | `goblin-brawler.png` | 64 x 68 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
-| `lava-colossus` | Lava Colossus | `lava-colossus.png` | 126 x 108 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
-| `seraph` | Seraph | `seraph.png` | 128 x 107 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
-| `skeleton-lord` | Skeleton Lord | `skeleton-lord.png` | 96 x 116 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
-| `stone-golem` | Stone Golem | `stone-golem.png` | 128 x 122 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
-| `thunder-titan` | Thunder Titan | `thunder-titan.png` | 120 x 117 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
-| `void-devourer` | Void Devourer | `void-devourer.png` | 128 x 109 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `lava-colossus` | Lava Colossus | `lava-colossus-idle.png`, `lava-colossus-rest.png` | 126 x 108 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `seraph` | Seraph | `seraph-idle.png`, `seraph-rest.png` | 128 x 107 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `skeleton-lord` | Skeleton Lord | `skeleton-lord-idle.png`, `skeleton-lord-rest.png` | 96 x 116 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `stone-golem` | Stone Golem | `stone-golem-idle.png`, `stone-golem-rest.png` | 128 x 122 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `thunder-titan` | Thunder Titan | `thunder-titan-idle.png`, `thunder-titan-rest.png` | 120 x 117 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `void-devourer` | Void Devourer | `void-devourer-idle.png`, `void-devourer-rest.png` | 128 x 109 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
 
 ### Sengoku leftover heroes, soldiers, yokai and variants
 
@@ -715,7 +715,7 @@ LootStrike_Assets.zip, Sengoku_Pixel_Pack.zip, Xianxia_Pixel_Pack_v2.1.zip (will
 | `lantern-ghost-purple` | Purple Lantern Ghost | `lantern-ghost-purple.png` | 126 x 82 | https://willyee.itch.io/sengoku-pixel-pack |
 | `enemy-ninja` | Enemy Ninja | `enemy-ninja.png` | 128 x 63 | https://willyee.itch.io/sengoku-pixel-pack |
 | `gaki` | Gaki | `gaki.png` | 128 x 90 | https://willyee.itch.io/sengoku-pixel-pack |
-| `gashadokuro` | Gashadokuro | `gashadokuro.png` | 128 x 92 | https://willyee.itch.io/sengoku-pixel-pack |
+| `gashadokuro` | Gashadokuro | `gashadokuro-idle.png`, `gashadokuro-rest.png` | 128 x 92 | https://willyee.itch.io/sengoku-pixel-pack |
 | `hitotsume` | Hitotsume | `hitotsume.png` | 128 x 43 | https://willyee.itch.io/sengoku-pixel-pack |
 | `ittan-momen` | Ittan-momen | `ittan-momen.png` | 128 x 45 | https://willyee.itch.io/sengoku-pixel-pack |
 | `kamaitachi` | Kamaitachi | `kamaitachi.png` | 128 x 57 | https://willyee.itch.io/sengoku-pixel-pack |
@@ -733,9 +733,9 @@ LootStrike_Assets.zip, Sengoku_Pixel_Pack.zip, Xianxia_Pixel_Pack_v2.1.zip (will
 
 | Catalog id | Label | File | Cell | Source |
 |---|---|---|---|---|
-| `fallen-immortal` | Fallen Immortal | `fallen-immortal.png` | 128 x 68 | https://willyee.itch.io/xianxia-pixel-pack |
-| `jiaolong` | Jiaolong | `jiaolong.png` | 128 x 66 | https://willyee.itch.io/xianxia-pixel-pack |
-| `nine-tail-spirit` | Nine Tail Spirit | `nine-tail-spirit.png` | 128 x 60 | https://willyee.itch.io/xianxia-pixel-pack |
+| `fallen-immortal` | Fallen Immortal | `fallen-immortal-idle.png`, `fallen-immortal-rest.png` | 128 x 68 | https://willyee.itch.io/xianxia-pixel-pack |
+| `jiaolong` | Jiaolong | `jiaolong-idle.png`, `jiaolong-rest.png` | 128 x 66 | https://willyee.itch.io/xianxia-pixel-pack |
+| `nine-tail-spirit` | Nine Tail Spirit | `nine-tail-spirit-idle.png`, `nine-tail-spirit-rest.png` | 128 x 60 | https://willyee.itch.io/xianxia-pixel-pack |
 | `spear-guard-blue` | Blue Spear Guard | `spear-guard-blue.png` | 128 x 63 | https://willyee.itch.io/xianxia-pixel-pack |
 | `spear-guard-brown` | Brown Spear Guard | `spear-guard-brown.png` | 128 x 63 | https://willyee.itch.io/xianxia-pixel-pack |
 | `bamboo-beggar` | Bamboo Beggar | `bamboo-beggar.png` | 126 x 73 | https://willyee.itch.io/xianxia-pixel-pack |
@@ -750,7 +750,7 @@ LootStrike_Assets.zip, Sengoku_Pixel_Pack.zip, Xianxia_Pixel_Pack_v2.1.zip (will
 | `pale-ghost-crimson` | Crimson Ghost | `pale-ghost-crimson.png` | 128 x 75 | https://willyee.itch.io/xianxia-pixel-pack |
 | `pale-ghost-gold` | Gold Ghost | `pale-ghost-gold.png` | 128 x 75 | https://willyee.itch.io/xianxia-pixel-pack |
 | `pale-ghost-violet` | Violet Ghost | `pale-ghost-violet.png` | 128 x 75 | https://willyee.itch.io/xianxia-pixel-pack |
-| `jade-golem` | Jade Golem | `jade-golem.png` | 128 x 76 | https://willyee.itch.io/xianxia-pixel-pack |
+| `jade-golem` | Jade Golem | `jade-golem-idle.png`, `jade-golem-rest.png` | 128 x 76 | https://willyee.itch.io/xianxia-pixel-pack |
 | `hopping-corpse-purple` | Purple Hopping Corpse | `hopping-corpse-purple.png` | 128 x 71 | https://willyee.itch.io/xianxia-pixel-pack |
 | `hopping-corpse-red` | Red Hopping Corpse | `hopping-corpse-red.png` | 128 x 71 | https://willyee.itch.io/xianxia-pixel-pack |
 | `paper-doll` | Paper Doll | `paper-doll.png` | 128 x 96 | https://willyee.itch.io/xianxia-pixel-pack |
@@ -760,7 +760,7 @@ LootStrike_Assets.zip, Sengoku_Pixel_Pack.zip, Xianxia_Pixel_Pack_v2.1.zip (will
 | `sword-spirit` | Sword Spirit | `sword-spirit.png` | 128 x 30 | https://willyee.itch.io/xianxia-pixel-pack |
 | `sword-spirit-blood` | Blood Sword Spirit | `sword-spirit-blood.png` | 128 x 30 | https://willyee.itch.io/xianxia-pixel-pack |
 | `sword-spirit-gold` | Gold Sword Spirit | `sword-spirit-gold.png` | 128 x 30 | https://willyee.itch.io/xianxia-pixel-pack |
-| `jade-treant` | Jade Treant | `jade-treant.png` | 126 x 80 | https://willyee.itch.io/xianxia-pixel-pack |
+| `jade-treant` | Jade Treant | `jade-treant-idle.png`, `jade-treant-rest.png` | 126 x 80 | https://willyee.itch.io/xianxia-pixel-pack |
 | `water-ghost` | Water Ghost | `water-ghost.png` | 126 x 55 | https://willyee.itch.io/xianxia-pixel-pack |
 
 ## Cutout score set (tests/fixtures/cutout/)

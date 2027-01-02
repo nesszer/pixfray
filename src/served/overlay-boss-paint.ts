@@ -193,10 +193,11 @@ export function drawBossBack(clock: number) {
     ctx.imageSmoothingEnabled = false;
     ctx.translate(Math.round(x), Math.round(feetY));
     ctx.scale(-m.scale, m.scale);
-    const tintedImg = tintedFlag ? recoloredFrame(sprite.image, frame, "", FLASH_FILTER.hit) : null;
+    const img = sprite.imageFor ? sprite.imageFor(frame) : sprite.image;
+    const tintedImg = tintedFlag ? recoloredFrame(img, frame, "", FLASH_FILTER.hit) : null;
     if (tintedImg)
       ctx.drawImage(tintedImg, 0, 0, tintedImg.width, tintedImg.height, -m.centerX, -m.bottomY, frame.w, frame.h);
-    else ctx.drawImage(sprite.image, frame.x, frame.y, frame.w, frame.h, -m.centerX, -m.bottomY, frame.w, frame.h);
+    else ctx.drawImage(img, frame.x, frame.y, frame.w, frame.h, -m.centerX, -m.bottomY, frame.w, frame.h);
     ctx.restore();
   };
   const entranceSpec = entranceFor(b.bossId);
@@ -238,20 +239,11 @@ export function drawBossBack(clock: number) {
   if (bf.tilt) ctx.rotate(bf.tilt);
   ctx.scale(bf.mirror * m.scale, m.scale);
   const filter = bf.tinted ? FLASH_FILTER.hit : switches.overlayFx && isRaging(b) ? RAGE_FILTER : "";
-  const tinted = filter ? recoloredFrame(sprite.image, bf.frame, "", filter) : null;
+  const img = sprite.imageFor ? sprite.imageFor(bf.frame) : sprite.image;
+  const tinted = filter ? recoloredFrame(img, bf.frame, "", filter) : null;
   if (tinted) ctx.drawImage(tinted, 0, 0, tinted.width, tinted.height, -m.centerX, -m.bottomY, bf.frame.w, bf.frame.h);
   else
-    ctx.drawImage(
-      sprite.image,
-      bf.frame.x,
-      bf.frame.y,
-      bf.frame.w,
-      bf.frame.h,
-      -m.centerX,
-      -m.bottomY,
-      bf.frame.w,
-      bf.frame.h,
-    );
+    ctx.drawImage(img, bf.frame.x, bf.frame.y, bf.frame.w, bf.frame.h, -m.centerX, -m.bottomY, bf.frame.w, bf.frame.h);
   ctx.restore();
 }
 

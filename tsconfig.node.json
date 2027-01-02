@@ -51,6 +51,7 @@
     "tests/overlay-channel-key.test.ts",
     "tests/overlay-entry-channel.test.ts",
     "tests/overlay-catalog.test.ts",
+    "tests/boss-split-sheet.test.ts",
     "tests/overlay-revision.test.ts",
     "tests/atlas.test.ts",
     "tests/crown-overlay.test.ts",

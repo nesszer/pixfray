@@ -697,15 +697,21 @@ deploy with that flag. Tests sign their own webhook bodies with the derived secr
 ## 5. Characters and catalog
 
 ```
-CatalogEntry = {id, label, url, frames:[Frame], fps, anchor:{x:0.5,y:1}, license, source,
+CatalogEntry = {id, label, url, restUrl?, frames:[Frame], fps, anchor:{x:0.5,y:1}, license, source,
                 animations:{idle?:[Frame], walk?:[Frame], attack?:[Frame], ko?:[Frame],
                             jump?:[Frame], cheer?:[Frame]}, custom?:true,
                 mode?:"single"|"frames", combatFallback?:"effects",   // custom uploads only
                 boss?:true,                                              // built-in, only in chat boss fights
                 owner?:"<twitch user id>",                               // viewer sprites only
                 walk?:{url, frames:[Frame,Frame,Frame,Frame]}}            // viewer sprites approved with a walk only
-Frame = {x, y, w, h}   // pixel rectangle in the atlas at `url`
+Frame = {x, y, w, h}   // pixel rectangle in the atlas at `url` (or `restUrl` for non-idle animations)
 ```
+
+Built-in chat bosses (the 18 `BOSSES` in `server/boss.ts`) split their atlas: `url` is `<id>-idle.png` with `frames`
+and `animations.idle` (the first draw only waits for this small sheet), and `restUrl` is `<id>-rest.png` with the
+`walk`, `jump`, `attack`, `ko` and `cheer` frames. The overlay loads `restUrl` in the background after the idle sheet's
+`onload`, draws the idle frames for every pose until it arrives, and keeps them if it fails. Other entries have no
+`restUrl` and all frames sit in `url`.
 
 `boss:true` marks a character only a chat boss fight shows (`BOSSES` in `server/boss.ts`): the picker, `!avatar` and the
 overlay's random fighters leave it out, and saving a fighter with it is 400, logged as `boss_only`.

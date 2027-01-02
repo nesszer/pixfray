@@ -119,9 +119,17 @@ test("fx off does not recolor a raging boss", () => {
   const w = 126,
     h = 100;
   const frames = Array.from({ length: 7 }, (_, i) => ({ x: i * w, y: 0, w, h }));
+  const image = {
+    width: w * 7,
+    height: h,
+    naturalWidth: w * 7,
+    naturalHeight: h,
+    src: "",
+    // as: the stand-in only needs the image's size
+  } as unknown as HTMLImageElement;
   spritesMod.sprites.set("golem", {
-    // a stand-in picture: drawBossBack only reads its size
-    image: { width: w * 7, height: h, naturalWidth: w * 7, naturalHeight: h, src: "" } as unknown as HTMLImageElement,
+    image,
+    imageFor: () => image,
     loaded: true,
     failed: false,
     fps: 8,

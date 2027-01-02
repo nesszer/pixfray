@@ -8,12 +8,14 @@ import { type CatalogEntry, idleFrameRect } from "../scripts/build-idle.ts";
 
 const assets = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public", "assets");
 const catalog: CatalogEntry[] = JSON.parse(fs.readFileSync(path.join(assets, "characters.json"), "utf8"));
-const builtIn = catalog.filter((entry) => entry.url === `/assets/${entry.id}.png`);
+const builtIn = catalog.filter(
+  (entry) => entry.url === `/assets/${entry.id}.png` || entry.url === `/assets/${entry.id}-idle.png`,
+);
 
 test("each idle picture is the idle still's pixels from its sheet", () => {
   assert.equal(builtIn.length, catalog.length);
   for (const entry of builtIn) {
-    const sheet = png.decodePng(fs.readFileSync(path.join(assets, `${entry.id}.png`)));
+    const sheet = png.decodePng(fs.readFileSync(path.join(assets, entry.url.slice("/assets/".length))));
     const still = png.crop(sheet, idleFrameRect(entry));
     const idle = png.decodePng(fs.readFileSync(path.join(assets, "idle", `${entry.id}.png`)));
     assert.equal(idle.width, still.width, entry.id);

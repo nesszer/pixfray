@@ -1806,6 +1806,30 @@ function loadFrame(c: Character, name: string): Frame {
 // ---------------------------------------------------------------- atlas
 const ATLAS_ORDER = ["walk", "idle", "jump", "attack", "ko", "cheer"] as const; // as const: the frame list keys
 const JSON_ORDER = ["idle", "walk", "jump", "cheer", "attack", "ko"] as const; // as const: the frame list keys
+// Chat bosses (BOSSES in server/boss.ts): their idle frames ship in <id>-idle.png, the rest in <id>-rest.png, so the
+// overlay draws the boss body as soon as the small idle sheet arrives and prefetches the rest during the entrance.
+const BOSS_IDS = new Set([
+  "golem",
+  "frost-dragon",
+  "ancient-treant",
+  "shuten-oni",
+  "eight-head-serpent",
+  "bronze-giant",
+  "lava-colossus",
+  "thunder-titan",
+  "void-devourer",
+  "seraph",
+  "skeleton-lord",
+  "stone-golem",
+  "gashadokuro",
+  "fallen-immortal",
+  "jiaolong",
+  "nine-tail-spirit",
+  "jade-golem",
+  "jade-treant",
+]);
+// BOSS_IDS is the same 18 ids as server/boss.ts BOSSES (tests/boss.test.ts checks the catalog's restUrl for each).
+const REST_ORDER = ["walk", "jump", "attack", "ko", "cheer"] as const;
 
 function buildCharacter(c: Character) {
   const order = [...new Set(ATLAS_ORDER.flatMap((r) => c[r] ?? []))]; // unique source files, in atlas order
@@ -1840,25 +1864,26 @@ function buildCharacter(c: Character) {
     ch = d.h;
   if (cw > MAX_FRAME || ch > MAX_FRAME) throw new Error(c.id + ": cell " + cw + "x" + ch + " exceeds " + MAX_FRAME);
 
-  const atlas = png.blank(cw * order.length, ch);
-  order.forEach((name, i) => {
-    const f = frames.get(name)!; // !: frames has an entry for every name in order
-    let img = png.crop(f.img, f.box);
-    if (mode === "pixel") img = png.resizeNearest(img, scale);
-    else if (mode === "smooth") img = png.resizeBilinear(img, scale);
-    else if (scale !== 1)
-      img = png.resizeArea(img, Math.max(1, Math.round(f.box.w * scale)), Math.max(1, Math.round(f.box.h * scale)));
-    const dx = anchored(f) ? d.halfW - Math.round(left(f) * scale) : Math.floor((cw - img.width) / 2);
-    png.blit(atlas, img, i * cw + Math.max(0, Math.min(cw - img.width, dx)), ch - img.height);
-  });
-  const rects = (list: string[]): png.Rect[] => list.map((f) => ({ x: order.indexOf(f) * cw, y: 0, w: cw, h: ch }));
-  const entry = {
+  const drawAtlas = (list: string[]) => {
+    const atlas = png.blank(cw * list.length, ch);
+    list.forEach((name, i) => {
+      const f = frames.get(name)!; // !: frames has an entry for every name in order
+      let img = png.crop(f.img, f.box);
+      if (mode === "pixel") img = png.resizeNearest(img, scale);
+      else if (mode === "smooth") img = png.resizeBilinear(img, scale);
+      else if (scale !== 1)
+        img = png.resizeArea(img, Math.max(1, Math.round(f.box.w * scale)), Math.max(1, Math.round(f.box.h * scale)));
+      const dx = anchored(f) ? d.halfW - Math.round(left(f) * scale) : Math.floor((cw - img.width) / 2);
+      png.blit(atlas, img, i * cw + Math.max(0, Math.min(cw - img.width, dx)), ch - img.height);
+    });
+    const rects = new Map(list.map((f, i) => [f, { x: i * cw, y: 0, w: cw, h: ch }]));
+    const of = (sources: string[]): png.Rect[] => sources.map((f) => rects.get(f)!); // !: every source is in this atlas
+    return { png: png.encodePng(atlas), of };
+  };
+  const common = {
     id: c.id,
     label: c.label,
-    url: "/assets/" + c.id + ".png",
-    frames: rects(c.walk),
     fps: c.fps,
-    animations: Object.fromEntries(JSON_ORDER.flatMap((k) => (c[k]?.length ? [[k, rects(c[k])]] : []))),
     anchor: { x: 0.5, y: 1 },
     license: "CC0-1.0",
     source: PACKS[c.pack].source,
@@ -1866,7 +1891,39 @@ function buildCharacter(c: Character) {
     ...(c.attack ? {} : { combatFallback: "effects" }),
     ...(c.boss ? { boss: true } : {}),
   };
-  return { entry, png: png.encodePng(atlas), cell: cw + " x " + ch, frames: order.length };
+  if (BOSS_IDS.has(c.id) && c.idle.length) {
+    const idleOrder = [...new Set(c.idle)];
+    const restOrder = [...new Set(REST_ORDER.flatMap((r) => c[r] ?? []))];
+    const idle = drawAtlas(idleOrder),
+      rest = drawAtlas(restOrder);
+    const entry = {
+      ...common,
+      url: "/assets/" + c.id + "-idle.png",
+      restUrl: "/assets/" + c.id + "-rest.png",
+      frames: idle.of(c.idle),
+      animations: Object.fromEntries(
+        JSON_ORDER.flatMap((k) => {
+          if (!c[k]?.length) return [];
+          return [[k, k === "idle" ? idle.of(c[k]) : rest.of(c[k])]];
+        }),
+      ),
+    };
+    return {
+      entry,
+      png: idle.png,
+      restPng: rest.png,
+      cell: cw + " x " + ch,
+      frames: idleOrder.length + restOrder.length,
+    };
+  }
+  const sheet = drawAtlas(order);
+  const entry = {
+    ...common,
+    url: "/assets/" + c.id + ".png",
+    frames: sheet.of(c.walk),
+    animations: Object.fromEntries(JSON_ORDER.flatMap((k) => (c[k]?.length ? [[k, sheet.of(c[k])]] : []))),
+  };
+  return { entry, png: sheet.png, cell: cw + " x " + ch, frames: order.length };
 }
 
 // ---------------------------------------------------------------- main
@@ -1892,7 +1949,11 @@ const existing = JSON.parse(fs.readFileSync(catalogFile, "utf8")).filter((e: { i
 fs.mkdirSync(path.join(outDir, "idle"), { recursive: true });
 const built = targets.map((c) => {
   const r = buildCharacter(c);
-  fs.writeFileSync(path.join(outDir, c.id + ".png"), r.png);
+  if ("restPng" in r) {
+    fs.writeFileSync(path.join(outDir, c.id + "-idle.png"), r.png);
+    fs.writeFileSync(path.join(outDir, c.id + "-rest.png"), r.restPng);
+    fs.rmSync(path.join(outDir, c.id + ".png"), { force: true });
+  } else fs.writeFileSync(path.join(outDir, c.id + ".png"), r.png);
   fs.writeFileSync(path.join(outDir, "idle", c.id + ".png"), idlePicture(r.png, r.entry));
   const size = Math.round(r.png.length / 1024);
   console.log(
