@@ -25,13 +25,25 @@ const RUN_SPEED = 560; // px/s: across a 1920 px stage before the next round's a
 type Strike = { start: number; ids: string[]; downUntil: number; landed: boolean };
 // "stream": bits fly from the boss to each target; "burst": they come up from the floor under it
 type Move = { kind: "stream" | "burst"; colors: readonly [string, string, string]; sound: BossSoundKind };
-const MOVES: Readonly<Record<string, Move>> = {
+export const MOVES: Readonly<Record<string, Move>> = {
   golem: { kind: "burst", colors: ["#94a3b8", "#64748b", "#65a30d"], sound: "burst" },
   "frost-dragon": { kind: "stream", colors: ["#e0f2fe", "#7dd3fc", "#ffffff"], sound: "breath" },
   "ancient-treant": { kind: "burst", colors: ["#78350f", "#65a30d", "#a16207"], sound: "crack" },
   "shuten-oni": { kind: "stream", colors: ["#ef4444", "#fecaca", "#991b1b"], sound: "slash" },
   "eight-head-serpent": { kind: "burst", colors: ["#5eead4", "#ccfbf1", "#0d9488"], sound: "erupt" },
   "bronze-giant": { kind: "burst", colors: ["#f59e0b", "#fde68a", "#b45309"], sound: "hammer" },
+  "lava-colossus": { kind: "burst", colors: ["#f97316", "#fde047", "#7f1d1d"], sound: "erupt" },
+  "thunder-titan": { kind: "stream", colors: ["#fde047", "#ffffff", "#60a5fa"], sound: "hammer" },
+  "void-devourer": { kind: "stream", colors: ["#a855f7", "#e9d5ff", "#4c1d95"], sound: "breath" },
+  seraph: { kind: "stream", colors: ["#fef3c7", "#fbbf24", "#ffffff"], sound: "slash" },
+  "skeleton-lord": { kind: "stream", colors: ["#e7e5e4", "#a8a29e", "#86efac"], sound: "slash" },
+  "stone-golem": { kind: "burst", colors: ["#a8a29e", "#78716c", "#d6d3d1"], sound: "burst" },
+  gashadokuro: { kind: "burst", colors: ["#f5f5f4", "#d6d3d1", "#dc2626"], sound: "crack" },
+  "fallen-immortal": { kind: "stream", colors: ["#c4b5fd", "#f5f3ff", "#6d28d9"], sound: "slash" },
+  jiaolong: { kind: "stream", colors: ["#38bdf8", "#e0f2fe", "#0369a1"], sound: "breath" },
+  "nine-tail-spirit": { kind: "stream", colors: ["#fb923c", "#fed7aa", "#f472b6"], sound: "breath" },
+  "jade-golem": { kind: "burst", colors: ["#34d399", "#a7f3d0", "#047857"], sound: "burst" },
+  "jade-treant": { kind: "burst", colors: ["#10b981", "#78350f", "#6ee7b7"], sound: "crack" },
 };
 const moveOf = (b: Boss): Move =>
   MOVES[b.bossId] ?? { kind: "burst", colors: ["#e2e8f0", "#94a3b8", "#fff"], sound: "smash" };
