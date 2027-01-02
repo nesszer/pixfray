@@ -255,7 +255,8 @@ export const edited = () =>
 export const petById = (id: string) => state.shop?.pets.find((x) => x.id === id) || null;
 export const entryOf = (id: string | undefined) => state.catalog.find((x) => x.id === id) || null;
 // A viewer's approved sprite (server/sprites.ts) is only for them; state.catalog keeps everyone's for the ranks.
-export const pickable = () => state.catalog.filter((e) => !e.owner || e.owner === state.session?.user?.id);
+// Boss-only characters (boss: true) appear only in chat boss fights.
+export const pickable = () => state.catalog.filter((e) => !e.boss && (!e.owner || e.owner === state.session?.user?.id));
 export const looks = (d = state.d) => Object.fromEntries(LOOK_FIELDS.map((f) => [f, d[f]]));
 // "+2 power, +1 guard", or "+1 guard, crit, dodge and vitality" when 3+ stats share a number.
 export function boostText(b: Partial<Stats> | undefined) {
