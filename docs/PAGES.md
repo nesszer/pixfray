@@ -45,7 +45,8 @@ one scrolling row of chips above it on a phone. The address is `#<tab>/<section>
   in the switcher in words, and an error in a closed section names it and links there.
 - The switcher shows what needs attention without opening a section: how many sprites wait for review, and on
   Stream setup how many setup steps are undone or whether chat is disconnected. The Characters tab keeps its
-  pending count in the tab strip.
+  pending count in the tab strip. Its approved viewer sprite list loads when the tab first opens and shows 50 rows
+  at a time, with a **Show more** button for the older ones.
 - Long notes are cut to one line, with the rest behind a closed **More**. The sample stream and the test chat stay
   in `#chat/steps` beside the checklist, and stop running while another section is open.
 

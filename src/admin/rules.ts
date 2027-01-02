@@ -582,10 +582,16 @@ function diff(prev: Config | null | undefined, next: Config) {
     .map((k) => (LABELS[k]?.label || k) + " " + show(k, a[k]) + " → " + show(k, b[k]));
   return changes.length ? changes.join("; ") : "No value changes";
 }
+// The history table only changes with a version or a name, so a live snapshot leaves it alone.
+let historyKey = "";
 export function renderHistory() {
   if (!tabShown("rules")) return;
   const a = admin(),
-    rows = a.history || [];
+    rows = a.history || [],
+    // the names too: the leaderboard can bring one after the first draw
+    key = [a.configVersion, ...rows.map((v) => v.version + " " + nameOf(v.actorId))].join("|");
+  if (key === historyKey) return;
+  historyKey = key;
   $("#history-title").textContent = `Version history (${rows.length} version${rows.length === 1 ? "" : "s"})`;
   const list = rows.map((v, i) =>
     row(
