@@ -251,7 +251,22 @@ const ROUTES: { [route: string]: Handler } = {
     const topParam = url.searchParams.get("top");
     const top = topParam && /^(?:[1-9]|[1-9]\d|100)$/.test(topParam) ? Number(topParam) : undefined;
     const board = leaderboard(room, channel, Date.now(), top === undefined ? {} : { top, ranked: true });
-    return json(url.searchParams.get("private") === "1" ? board : board.map(({ dollars, styleDollars, ...p }) => p));
+    // Clients read only these fields (src/parse.ts parseLeaderboard); the rest of the profile row stays in the room.
+    const pick = (p: (typeof board)[number]) => ({
+      userId: p.userId,
+      username: p.username,
+      displayName: p.displayName,
+      color: p.color,
+      avatar: p.avatar,
+      elo: p.elo,
+      wins: p.wins,
+      losses: p.losses,
+    });
+    return json(
+      url.searchParams.get("private") === "1"
+        ? board.map((p) => ({ ...pick(p), dollars: p.dollars }))
+        : board.map(pick),
+    );
   },
   // Saved looks by login for the overlay (?u=a,b,c, at most 20): only viewers with a saved fighter are listed.
   "GET /looks": (room, { url, channel }) => {

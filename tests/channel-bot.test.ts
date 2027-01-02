@@ -79,7 +79,9 @@ test("style dollars: buy hats, cosmetics and build slots before dollars, never p
   assert.equal(await r.reply("u2", "bob", "wallet"), "@bob: $0 PixFray dollars, 0 upgrade points, 0-stream streak.");
   const balances = (await r.board()).map((p) => ["dollars", "styleDollars"].filter((k) => k in p));
   assert.deepEqual(balances, [[], []], "the public board shows neither balance");
-  assert.equal((await r.board(true)).find((p) => p.userId === "u1").styleDollars, 30);
+  assert.equal((await r.board(true)).find((p) => p.userId === "u1").dollars, 11, "mods see dollars");
+  const modStyle = (await r.board(true)).map((p) => ["styleDollars"].filter((k) => k in p));
+  assert.deepEqual(modStyle, [[], []], "the board never sends styleDollars");
   // !give (and !pay) move dollars only: $11 is all alice can give, and her style dollars stay.
   await r.devLive(true, "s1");
   r.sql("UPDATE profiles SET wins = 3, losses = 2 WHERE user_id = 'u1'");
