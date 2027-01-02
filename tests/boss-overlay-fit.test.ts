@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 type Box = { lo: number; hi: number; top: number; bottom: number };
 type TextRec = { text: string; box: Box; fontPx: number };
 const overlaps = (a: Box, b: Box) => a.lo < b.hi - 1 && a.hi > b.lo + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+const touches = (a: Box, b: Box) => a.lo <= b.hi && a.hi >= b.lo && a.top <= b.bottom && a.bottom >= b.top;
 
 const g = globalThis as unknown as Record<string, unknown>; // as: browser globals are installed on globalThis in Node
 let innerW = 1920,
@@ -262,6 +263,14 @@ test("boss sign, damage numbers and off-stage hit rows fit every OBS size", () =
     assert.ok(joined.includes("Ancient Treant"), `${w}x${h}: boss name is drawn`);
     assert.ok(joined.includes("20 hits -400"), `${w}x${h}: damage numbers are drawn`);
     checkBoundsAndOverlap(w, h, `fight ${w}x${h}`);
+    const box = bossMod.bossTextBox(now);
+    const parts = bossMod.bossTextBoxes(now);
+    assert.ok(box && parts.length > 0, `${w}x${h}: boss text boxes exist`);
+    for (const part of parts)
+      assert.ok(
+        part.lo >= box.lo && part.hi <= box.hi && part.top >= box.top && part.bottom <= box.bottom,
+        `${w}x${h}: boss text part stays inside bossTextBox`,
+      );
   }
 });
 
@@ -411,6 +420,8 @@ test("several K.O. texts at once stay apart on a short stage", () => {
   openBoss(now);
   const box = bossMod.bossTextBox(now);
   assert.ok(box, "active boss text box exists");
+  const parts = bossMod.bossTextBoxes(now);
+  assert.ok(parts.length > 0, "boss text boxes exist");
   const items = [255, 285, 315, 345].map((x) => ({
     ft: { text: "K.O.", color: "#ffffff", life: 1400, until: now + 1400 },
     x,
@@ -419,17 +430,107 @@ test("several K.O. texts at once stay apart on a short stage", () => {
     barHalfW: 40,
   }));
   texts.length = 0;
-  fx.drawFloatTexts(items, [], [], now, box);
+  fx.drawFloatTexts(items, [], [], now, box, { bossParts: parts });
   const kos = texts.filter((t) => t.text === "K.O.");
   assert.equal(kos.length, 4, "all four K.O. texts draw");
   for (let i = 0; i < kos.length; i++) {
     const a = kos[i]!; // !: bounded by loop
-    assert.equal(overlaps(a.box, box), false, "K.O. clears the boss sign");
-    assert.ok(a.box.lo >= 0 && a.box.hi <= 400, "K.O. stays on stage");
+    for (const part of parts) assert.equal(touches(a.box, part), false, "K.O. clears each boss text part");
+    assert.ok(a.box.lo >= 0 && a.box.hi <= 400 && a.box.top >= 0 && a.box.bottom <= 300, "K.O. stays on stage");
     for (let j = i + 1; j < kos.length; j++) {
       const b = kos[j]!; // !: bounded by loop
       assert.equal(overlaps(a.box, b.box), false, "neighbouring K.O. texts stay apart");
     }
+  }
+});
+
+test("six K.O. texts at 400x300 stack clear of each other, the boss text and fighter names", () => {
+  const now = 5_510_000;
+  clearStage();
+  setSize(400, 300);
+  openBoss(now);
+  const box = bossMod.bossTextBox(now);
+  assert.ok(box, "boss text box exists");
+  const parts = typeof bossMod.bossTextBoxes === "function" ? bossMod.bossTextBoxes(now) : [box];
+  assert.ok(parts.length > 0, "boss text boxes exist");
+  const xs = [80, 130, 190, 250, 310, 360];
+  const items = xs.map((x) => ({
+    ft: { text: "K.O.", color: "#ffffff", life: 1400, until: now + 1400 },
+    x,
+    clearY: 154,
+    healthTopY: null,
+    barHalfW: 40,
+  }));
+  const floorY = 300 - stage.FLOOR;
+  const names: Box[] = xs.map((x) => ({
+    lo: x - 45,
+    hi: x + 45,
+    top: floorY + 18 - 12,
+    bottom: floorY + 18 + 3,
+  }));
+  for (const x of [100, 220, 340])
+    names.push({ lo: x - 45, hi: x + 45, top: floorY + 33 - 12, bottom: floorY + 33 + 3 });
+  const check = (label: string) => {
+    const kos = texts.filter((t) => t.text === "K.O.");
+    assert.equal(kos.length, 6, `${label}: all six K.O. texts draw`);
+    for (let i = 0; i < kos.length; i++) {
+      const a = kos[i]!; // !: bounded by loop
+      assert.ok(a.box.lo >= 0 && a.box.hi <= 400 && a.box.top >= 0 && a.box.bottom <= 300, `${label}: on stage`);
+      for (const part of parts) assert.equal(touches(a.box, part), false, `${label}: clears boss text`);
+      for (const name of names) assert.equal(touches(a.box, name), false, `${label}: clears fighter name`);
+      for (let j = i + 1; j < kos.length; j++) {
+        const b = kos[j]!; // !: bounded by loop
+        assert.equal(overlaps(a.box, b.box), false, `${label}: K.O. labels stay apart`);
+      }
+    }
+    return kos.map((k) => k.box);
+  };
+  texts.length = 0;
+  fx.drawFloatTexts(items, [], [], now, box, { names, bossParts: parts });
+  const first = check("t0");
+  texts.length = 0;
+  fx.drawFloatTexts(items, [], [], now + 700, box, { names, bossParts: parts });
+  const later = check("t700");
+  for (let i = 0; i < first.length; i++) {
+    const a = first[i]!; // !: bounded by loop
+    const b = later[i]!; // !: bounded by loop
+    assert.ok(
+      Math.abs(a.lo - b.lo) < 0.01 && Math.abs(a.top - b.top) < 0.01,
+      "a cached K.O. slot stays still while fading",
+    );
+  }
+});
+
+test("a K.O. over a fighter name moves off it", () => {
+  const now = 5_520_000;
+  const sizes: [number, number][] = [
+    [1920, 300],
+    [400, 300],
+  ];
+  for (const [w, h] of sizes) {
+    clearStage();
+    setSize(w, h);
+    openBoss(now);
+    const box = bossMod.bossTextBox(now);
+    assert.ok(box, `${w}x${h}: boss text box exists`);
+    const parts = typeof bossMod.bossTextBoxes === "function" ? bossMod.bossTextBoxes(now) : [box];
+    assert.ok(parts.length > 0, `${w}x${h}: boss text boxes exist`);
+    const nameBox: Box =
+      w === 1920 ? { lo: 1480, hi: 1570, top: 220, bottom: 245 } : { lo: 300, hi: 390, top: 265, bottom: 295 };
+    const item = {
+      ft: { text: "K.O.", color: "#ffffff", life: 1400, until: now + 1400 },
+      x: 1500,
+      clearY: 154,
+      healthTopY: null,
+      barHalfW: 40,
+    };
+    texts.length = 0;
+    fx.drawFloatTexts([item], [], [], now, box, { names: [nameBox], bossParts: parts });
+    const ko = texts.find((t) => t.text === "K.O.");
+    assert.ok(ko, `${w}x${h}: K.O. draws`);
+    assert.equal(touches(ko.box, nameBox), false, `${w}x${h}: K.O. moves off the fighter name`);
+    for (const part of parts) assert.equal(touches(ko.box, part), false, `${w}x${h}: K.O. clears boss text`);
+    assert.ok(ko.box.lo >= 0 && ko.box.hi <= w && ko.box.top >= 0 && ko.box.bottom <= h, `${w}x${h}: on stage`);
   }
 });
 

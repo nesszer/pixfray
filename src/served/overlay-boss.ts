@@ -64,7 +64,7 @@ import {
 } from "./overlay-boss-strike.ts";
 import { drawSign, drawTimeoutText, drawWinText, layoutOf } from "./overlay-boss-paint.ts";
 import type { Metrics } from "./overlay-boss-paint.ts";
-export { bossResultBox, bossTextBox, drawBossBack, drawBossThrows } from "./overlay-boss-paint.ts";
+export { bossResultBox, bossTextBox, bossTextBoxes, drawBossBack, drawBossThrows } from "./overlay-boss-paint.ts";
 export { bossPlaceX, bossScale } from "./overlay-boss-rules.ts";
 
 export const FLOOR_Y = () => height - FLOOR;

@@ -11,6 +11,7 @@ import {
   bossShowing,
   bossStageJolt,
   bossTextBox,
+  bossTextBoxes,
   drawBossBack,
   drawBossEndText,
   drawBossFront,
@@ -179,11 +180,8 @@ export const nameColor = (color: string) => {
   }
   return out;
 };
-// Nameplates and bubbles are laid out after every fighter has moved, so none overlap or leave the screen.
-// Name tags go through placeLabels (two rows, sideways nudge, stable order); all black outlines are drawn first and
-// then every coloured letter, so no outline covers another name. Bubbles: the oldest keeps its spot, newer ones
-// stack up to three high above it, clear of duel health bars. Returns the boxes of the placed bubbles.
-export function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]): Box[] {
+// Nameplates and bubbles are laid out after every fighter has moved; returns the placed bubble and name boxes.
+export function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]): { bubbles: Box[]; names: Box[] } {
   const result = placeLabels({
     items: labels,
     width,
@@ -245,7 +243,7 @@ export function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]): Box
     }
   }
   ctx.restore();
-  return placedBubbles;
+  return { bubbles: placedBubbles, names: result.boxes };
 }
 
 // Worn on the face. A drawn knockout frame turns the face where no measure finds it, so these come off until it stands.
@@ -711,10 +709,14 @@ function draw(now: number) {
   drawImpacts(clock, dt);
   for (const w of wins) drawWinEffect(ctx, w.fx.id, w.x, w.y, w.s, (clock - w.fx.start) / WIN_EFFECT_MS, w.fx.seed);
   for (const hb of healthBars) drawHealthBar(hb.x, hb.y, hb.health, hb.s, hb.barWidth, hb.overheadLift);
-  const placedBubbles = drawLabels(labels, bubbles, [...bars, ...bubbleBanners]);
+  const placed = drawLabels(labels, bubbles, [...bars, ...bubbleBanners]);
+  const zoomAt = push && zoom !== 1 ? push : null;
+  const mapBox = (b: Box) => (zoomAt ? unzoomBox(b, zoomAt, zoom) : b);
   const bossBox = bossTextBox(clock);
-  const avoidBox = bossBox && push && zoom !== 1 ? unzoomBox(bossBox, push, zoom) : bossBox;
-  drawFloatTexts(floats, [...bars, ...dice, ...floatBanners], placedBubbles, clock, avoidBox);
+  drawFloatTexts(floats, [...bars, ...dice, ...floatBanners], placed.bubbles, clock, bossBox && mapBox(bossBox), {
+    names: placed.names,
+    bossParts: bossTextBoxes(clock).map(mapBox),
+  });
   drawLootFront(clock);
   drawBossFront(clock, false);
   drawBanners(clock);

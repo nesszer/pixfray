@@ -17,7 +17,7 @@ import type { Player, Span } from "./overlay-stage.ts";
 import { dot } from "./pixels.ts";
 import { setFont, textWidth } from "./overlay-frame.ts";
 import { clampLabelX } from "./crown.ts";
-import { overlaps } from "./overlay-labels.ts";
+import { findFloatSlot, overlaps } from "./overlay-labels.ts";
 import type { Box } from "./overlay-labels.ts";
 import { bossLayers, bossSoundStyle } from "./boss-sound-styles.ts";
 import type { BossSoundKind } from "./overlay-boss-sounds.ts";
@@ -505,14 +505,19 @@ export function drawFloatTexts(
   bubbles: Box[],
   now: number,
   resultBox: Box | null = null,
+  avoid: { names?: Box[]; bossParts?: Box[] } = {},
 ) {
   const placed: Box[] = [];
+  const touches = (a: Box, b: Box) => a.lo <= b.hi && a.hi >= b.lo && a.top <= b.bottom && a.bottom >= b.top;
+  const ordered = items.some((it) => it.ft.slot)
+    ? [...items].sort((a, b) => Number(Boolean(b.ft.slot)) - Number(Boolean(a.ft.slot)))
+    : items;
   ctx.save();
   ctx.textAlign = "center";
   ctx.lineWidth = 4;
   ctx.lineJoin = "round";
   ctx.strokeStyle = "rgba(0,0,0,.85)";
-  for (const item of items) {
+  for (const item of ordered) {
     const ft = item.ft;
     const w = textWidth(ctx, FLOAT_FONT, ft.text);
     const t = 1 - (ft.until - now) / ft.life;
@@ -581,20 +586,33 @@ export function drawFloatTexts(
           overBoss && resultBox ? { lo: x - halfW, hi: x + halfW, top: drawY - 22, bottom: drawY + 4 } : normalBox;
       }
     }
-    const hit = (box: Box) => [...placed, ...bars, ...bubbles].some((o) => overlaps(box, o));
-    if (resultBox && healthTopY === null && hit(placedBox)) {
-      const step = w + 10;
-      let found = false;
-      for (let n = 1; n <= 8 && !found; n++) {
-        for (const dir of [-1, 1]) {
-          const nx = clampLabelX(x + dir * n * step, w, width);
-          const box = { lo: nx - halfW, hi: nx + halfW, top: placedBox.top, bottom: placedBox.bottom };
-          if (!hit(box)) {
-            x = nx;
-            placedBox = box;
-            found = true;
-            break;
-          }
+    const special = Boolean(resultBox && healthTopY === null);
+    if (special && resultBox) {
+      const bossParts = avoid.bossParts ?? [resultBox];
+      const obstacles: Box[] = [...placed, ...bars, ...bubbles, ...(avoid.names ?? []), ...bossParts];
+      const boxAt = (sx: number, sy: number): Box => ({ lo: sx - halfW, hi: sx + halfW, top: sy - 22, bottom: sy + 4 });
+      const free = (box: Box) =>
+        box.lo >= 0 &&
+        box.hi <= width &&
+        box.top >= 0 &&
+        box.bottom <= height &&
+        !obstacles.some((o) => touches(box, o));
+      if (ft.slot && free(boxAt(ft.slot.x, ft.slot.y))) {
+        x = ft.slot.x;
+        drawY = ft.slot.y;
+        placedBox = boxAt(x, drawY);
+      } else {
+        delete ft.slot;
+        if (free(placedBox)) {
+          ft.slot = { x, y: drawY };
+        } else {
+          const anchor = { x: clampLabelX(item.x, w, width), y: item.clearY - 6 };
+          const slot = findFloatSlot(anchor, halfW, obstacles, width, height, 2);
+          if (!slot) continue;
+          x = slot.x;
+          drawY = slot.y;
+          placedBox = boxAt(x, drawY);
+          ft.slot = slot;
         }
       }
     }

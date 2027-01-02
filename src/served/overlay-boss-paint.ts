@@ -311,6 +311,59 @@ export function bossTextBox(clock: number): Box | null {
   };
 }
 
+/** The boss's real text boxes (sign and side texts separately on compact stages) for floating-text avoidance. */
+export function bossTextBoxes(clock: number): Box[] {
+  const b = boss;
+  if (!b) return [];
+  if (b.phase !== "active") {
+    const box = bossResultBox(clock);
+    return box ? [box] : [];
+  }
+  if (b.fresh && clock < b.enteredAt + entranceFor(b.bossId).times.mainAt) return [];
+  const m = layoutOf(b);
+  const pk = signPk(size);
+  const bx = bossPlaceX(m.cellW, m.scale, width);
+  const bar = signBar(bx, FLOOR_Y() - m.bodyH, width, size);
+  if (!compactStage(width, height)) {
+    const box = bossTextBox(clock);
+    return box ? [box] : [];
+  }
+  const side = sideLayout({
+    stageW: width,
+    stageH: height,
+    stageSize: size,
+    bar,
+    bx,
+    bodyW: m.bodyW,
+    floorY: FLOOR_Y(),
+    clock,
+    labels: bossLabels,
+    rows: bossNameRows,
+    overflow: b.overflow,
+    maxLabels: BOSS_CAPS.MAX_FLOAT_LABELS,
+  });
+  const outer = { lo: 4, hi: bar.left + bar.barW + pk(8), top: 2, bottom: Math.max(side.bottom, bar.bottom) };
+  const sideBox: Box = { lo: 4, hi: bar.left - 14 + 4, top: 2, bottom: side.bottom };
+  const room = 2 * Math.min(bar.cx - 8, width - 8 - bar.cx);
+  const hitAscent = Math.ceil(pk(48) * 0.75);
+  const signBottom = bar.hitBelow
+    ? Math.ceil(bar.bottom + 8 + hitAscent * 1.35 + 2 + pk(48) * 0.25 * 1.35) + pk(4)
+    : bar.bottom + pk(6);
+  const rawSign: Box = {
+    lo: Math.min(bar.left - pk(4), bar.cx - room / 2),
+    hi: Math.max(bar.left + bar.barW + pk(8), bar.cx + room / 2),
+    top: 2,
+    bottom: signBottom,
+  };
+  const signBox: Box = {
+    lo: Math.max(outer.lo, rawSign.lo),
+    hi: Math.min(outer.hi, rawSign.hi),
+    top: outer.top,
+    bottom: Math.min(outer.bottom, rawSign.bottom),
+  };
+  return [sideBox, signBox];
+}
+
 /** The boss ending banner's box (both lines) while it shows: win or timeout. */
 export function bossResultBox(clock: number): Box | null {
   const b = boss;
