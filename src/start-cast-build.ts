@@ -66,8 +66,11 @@ type CastBuildOptions = {
   now: () => number;
 };
 
-/** Makes the cast tables and builders; nothing is built until the loader runs a builder. */
-export function createCastBuild(o: CastBuildOptions) {
+/** Lets the page answer a scroll or a tap between two heavy steps of the build. */
+const breathe = () => new Promise<void>((go) => setTimeout(go));
+
+/** Builds the two hosts (the caller adds them to the scene) and the builders for everyone else, who wait until the loader runs theirs. */
+export async function createCastBuild(o: CastBuildOptions) {
   const { scene, tags, idle, sheets, shadows, onboarding, now } = o;
   const units: CastUnit[] = castUnits(
     HOST_CAST.map(([id]) => id),
@@ -108,7 +111,6 @@ export function createCastBuild(o: CastBuildOptions) {
     root.scale.x = -side;
     root.position.x = side * 1.45;
     root.visible = onboarding;
-    scene.add(root);
     const label = makeTag(tags, name, true);
     const made: Lead = {
       side,
@@ -134,7 +136,12 @@ export function createCastBuild(o: CastBuildOptions) {
     lead.root.add(attack.group);
     lead.attack = attack;
   }
-  const hostList = HOST_CAST.map(([id, name, side, height]) => makeLead(id, name, side, height));
+  const hostList: Lead[] = [];
+  for (const [id, name, side, height] of HOST_CAST) {
+    await breathe();
+    hostList.push(makeLead(id, name, side, height));
+  }
+  await breathe();
   const [host0, host1] = hostList;
   if (!host0 || !host1) throw new Error("the start scene needs two hosts");
   const hosts: [Lead, Lead] = [host0, host1],
@@ -155,6 +162,7 @@ export function createCastBuild(o: CastBuildOptions) {
     for (const [id, name, side, height] of GUEST_CAST) {
       builders.set("guest:" + id, () => {
         const lead = makeLead(id, name, side, height);
+        scene.add(lead.root);
         guestList.push(lead);
         guestList.sort((a, b) => a.side - b.side); // pictures arrive in any order; the left fighter comes first
         everyone.push(lead);

@@ -20,7 +20,7 @@ import {
   buildSky,
 } from "./intro/world.ts";
 import { planDuel, type Blow } from "./start-duel.ts";
-import { pacer, PLAIN, QUALITY } from "./start-pace.ts";
+import { pacer, PLAIN, QUALITY, drained } from "./start-pace.ts";
 import {
   between,
   buildChest,
@@ -89,17 +89,25 @@ export async function startScene(parts: Parts): Promise<Scene> {
     sheets = new Map<string, HTMLImageElement>();
   await Promise.all(HOST_CAST.map(async ([id]) => idle.set(id, await loadImage(`/assets/idle/${id}.png`))));
 
+  const scene = new THREE.Scene();
+  // ---- the cast
+  // The hosts before the graphics card gets any work: reading their pictures' pixels afterwards waits for it, and the
+  // page freezes meanwhile (1.5 s on a slow computer, measured).
+  let now = 0; // the arena's clock: it slows down for a hard hit
+  const cast = await createCastBuild({ scene, tags, idle, sheets, shadows, onboarding, now: () => now }),
+    { units, builders, hosts, everyone, crowd, raiders, guests } = cast;
+
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.2;
   renderer.shadowMap.enabled = shadows;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  const scene = new THREE.Scene(),
-    camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
+  const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
   scene.fog = new THREE.FogExp2(0x0d0906, 0.02);
   const sky = buildSky();
   scene.add(sky);
   bakeNightEnv(renderer, scene);
+  scene.add(...hosts.map((f) => f.root)); // after the bake, which would reflect them
   const lights = addNightLights(scene, {
     hemi: 0.7,
     cool: 0.8,
@@ -137,10 +145,6 @@ export async function startScene(parts: Parts): Promise<Scene> {
   composer.renderTarget1.samples = 0; // only ever holds the finished flat picture, which has no edges to smooth
   for (const pass of [new RenderPass(scene, camera), bloom, new OutputPass(), film]) composer.addPass(pass);
 
-  // ---- the cast
-  let now = 0; // the arena's clock: it slows down for a hard hit
-  const cast = createCastBuild({ scene, tags, idle, sheets, shadows, onboarding, now: () => now }),
-    { units, builders, hosts, everyone, crowd, raiders, guests } = cast;
   let leads: [Lead, Lead] = hosts;
 
   // ---- the story
@@ -554,6 +558,7 @@ export async function startScene(parts: Parts): Promise<Scene> {
   // Best effort: what isn't ready in time is built when it is drawn.
   renderer.setRenderTarget(drawn); // a program depends on what it draws into
   await Promise.race([renderer.compileAsync(scene, camera).catch(() => {}), new Promise((go) => setTimeout(go, 3000))]);
+  await drained(renderer.getContext());
   renderer.setRenderTarget(null);
   if (renderer.getContext().isContextLost()) throw new Error("the graphics card dropped the arena while it loaded");
 
