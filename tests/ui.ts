@@ -1057,6 +1057,21 @@ try {
     await page.press("#channel-q", "Enter");
     await page.waitForURL(/channel=streamer_9/);
   });
+  // 1c2. A built-in fighter's ready picture fails to load: the tile draws it live, as cubes, from the full list.
+  await withPage(sizes[0], async (page) => {
+    await page.route("**/assets/thumb/*.webp", (r) => r.abort());
+    await page.route("**/api/picker", async (r) => {
+      const real = await (await r.fetch()).json();
+      const top = [{ username: "ann", displayName: "Ann", elo: 1100, avatar: "player" }];
+      return json(r, { ...real, channels: [{ login: "nesszerra", top }] });
+    });
+    await visit(page, "/play/", "#channel-list a");
+    await page.waitForFunction(() => {
+      const v = document.querySelector<HTMLCanvasElement>("#channel-list .thumb canvas.vox");
+      const px = v?.getContext("2d")?.getImageData(0, 0, v.width, v.height).data;
+      return px?.some((x, i) => i % 4 === 3 && x > 0);
+    });
+  });
   // 1d. A full site doesn't invite.
   for (const s of sizes)
     await withPage(s, async (page) => {

@@ -45,6 +45,16 @@ function liveCanvases(entry: CatalogEntry | null, size: number, opts: SpriteOpts
   }
   return [v, canvas];
 }
+// /api/picker lists built-in characters as id and url only; the live draw needs their frames, so a tile whose ready
+// picture failed reads the whole list, once per page.
+let whole: Promise<CatalogEntry[]> | null = null;
+async function withFrames(entry: CatalogEntry) {
+  if (entry.frames || entry.animations) return entry;
+  whole ??= fetch("/assets/characters.json")
+    .then((r) => (r.ok ? r.json() : []))
+    .catch(() => []);
+  return (await whole).find((e) => e.id === entry.id) ?? entry;
+}
 // A character's picture: its voxels over the flat sprite, loaded near the screen unless opts say lazy: false.
 // `open` marks the open spot on the picker. If a ready picture fails to load, the live canvases take its place.
 // Built-in characters (url /assets/<id>.png) have a ready picture, scripts/build-thumbs.ts writes it to
@@ -63,9 +73,10 @@ export function thumb(entry: CatalogEntry | null, size: number, opts: SpriteOpts
     const span = h("span", { class: "thumb has-vox" + open }, img);
     img.addEventListener(
       "error",
-      () => {
+      async () => {
+        const full = await withFrames(entry);
         span.classList.remove("has-vox");
-        span.replaceChildren(...liveCanvases(entry, size, opts, open));
+        span.replaceChildren(...liveCanvases(full, size, opts, open));
       },
       { once: true },
     );
