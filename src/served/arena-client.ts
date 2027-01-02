@@ -394,10 +394,9 @@ export function createArenaClient({
       openedAt = Date.now();
       startPing(activeSocket);
       status("connected", { revision, transport: "websocket" });
-      // The room sends its full snapshot on every accepted socket (server/channel.ts upgrade), so on a fresh load the
-      // socket's first frame covers anything that changed since the first read. Read again after a reconnect, or when
-      // the first read failed.
-      if (activeGeneration > 1 || firstFailed) void fetchSnapshot("connect");
+      // The room sends its full snapshot on every accepted socket (server/channel.ts upgrade), so a fresh load and
+      // every reconnect are covered by the socket's first frame. Read again only when the first read failed.
+      if (firstFailed) void fetchSnapshot("connect");
     };
     activeSocket.onmessage = ({ data }) => handleMessage(data, activeSocket);
     activeSocket.onerror = () => {

@@ -83,9 +83,9 @@ function open(socket: Loose) {
   socket.onopen?.({});
 }
 
-test("close and reopen gives one more fetch", async (t) => {
+test("close and reopen asks for nothing more: the new socket sends a full snapshot", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { pending, sockets, urls } = setup(t);
+  const { pending, sockets, urls, snapshots } = setup(t);
   await settle();
   pending[0].resolve(snapshot(1));
   open(sockets[0]);
@@ -95,8 +95,10 @@ test("close and reopen gives one more fetch", async (t) => {
   await settle();
   assert.equal(sockets.length, 2, "a reconnect opened a second socket");
   open(sockets[1]);
+  sockets[1].onmessage?.({ data: JSON.stringify(snapshot(2)) });
   await settle();
-  assert.equal(urls.length, 2, "the reopened socket asked for the page again");
+  assert.equal(urls.length, 1, "the reopened socket does not ask for the page again");
+  assert.equal(snapshots.at(-1)?.revision, 2, "the socket snapshot is delivered");
 });
 
 test("a first read that fails after the socket opened, with no frame yet, is asked again", async (t) => {
