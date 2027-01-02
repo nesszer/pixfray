@@ -43,8 +43,9 @@ a GET of `admin`, `leaderboard`, `catalog`, `shop` or `profile`, and a GET of th
   last 30 days (`SESSION_S` in server/auth.ts), so viewers stay signed in between streams; signing out ends it and
   clears both names. Only a cookie named exactly `__Host-mini_session` counts, when reading the session and when signing
   out: one whose name ends in it (`xmini_session`) is ignored. Until 2027-01-07 the old name `mini_session` is still
-  read when the new one is absent, and the Worker's answer to such a signed-in request moves it to `__Host-mini_session`
-  (same value, the session's remaining lifetime) and clears `mini_session`; WebSocket upgrades, `Cache-Control: public`
+  read when the new one is absent, and the Worker's answer to a page request with such a signed-in cookie moves it to
+  `__Host-mini_session` (same value, the session's remaining lifetime) and clears `mini_session`; API and `/auth/`
+  answers, WebSocket upgrades and `Cache-Control: public`
   answers and the sign-in and sign-out answers are skipped, so in practice the page's first `/api` call does it.
 - The session record is `{user, createdAt, signedInAt, verifiedAt?, gen}`. `signedInAt` is when the Twitch sign-in finished (for
   a sign-up too, however long the question then waited);
@@ -297,8 +298,8 @@ channel of that account only, so nobody can turn on someone else's channel.
 
 | action | payload | Effect |
 |---|---|---|
-| `config` | `{patch:{...}, baseVersion?, note?}` (`config` works as an alias of `patch`) | Validates the patch (section 7), increments `configVersion` and records a history row. A `baseVersion` that does not match returns 409 `config_version_conflict`. Running duels keep their old rules. |
-| `rollbackConfig` | `{version}` | Applies the stored config as a new version, with note `rollback to vN`. A missing version returns 404 `config_version_not_found`. |
+| `config` | `{patch:{...}, baseVersion?, note?}` (`config` works as an alias of `patch`) | Validates the patch (section 7), increments `configVersion` and records a history row. A `baseVersion` that does not match returns 409 `config_version_conflict`. Running duels keep their old rules. Any mod may change game, overlay and bot settings, but the economy/rank/loot/price keys (`initialElo`, `eloK`, `pairRankedPerStream`, `checkinPoints`, `streakBonus`, `winDollars`, `lossDollars`, `giveEnabled`, `giveMinDuels`, `lootEveryMin`, `lootWindowSec`, `lootStreamerLuck`, `lootOwnedCommon`, `lootOwnedRare`, every `*Price*` key and `hatPricePerWin`) are the broadcaster's or site owner's only: a mod's patch touching one returns 403 `broadcaster_only` and changes nothing (`server/config-roles.ts`). |
+| `rollbackConfig` | `{version}` | Applies the stored config as a new version, with note `rollback to vN`. A missing version returns 404 `config_version_not_found`. The broadcaster or site owner only (403 `broadcaster_only` for a mod). |
 | `cancelDuel` | `{duelId}` | Cancels the duel without scoring it. If it was active, both players go back to maxHp. |
 | `resetHealth` | none | Every active player goes to maxHp, and respawn is cleared. |
 | `resetRank` | `{userId}` | Sets elo to initialElo and wins and losses to 0, and clears the saved loss run (`loss_streak`, comeback sync). Works for offline profiles too. |

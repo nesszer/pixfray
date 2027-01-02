@@ -599,9 +599,8 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     const heldByOwner = state === "paused" && (await ownerTurnedOff(env, channel, read));
     const heldOpen =
       route === "access" ||
-      (route === "admin" && reads) ||
-      ((route === "leaderboard" || route === "catalog" || route === "shop" || route === "profile") && reads) ||
-      (["assets", "pets", "sprites"].includes(route) && reads && !id);
+      (reads && ["admin", "leaderboard", "crown", "catalog", "shop", "profile"].includes(route)) ||
+      (reads && !id && ["assets", "pets", "sprites"].includes(route));
     // The site owner is not held: the owner's switch on /api/admin turns the channel back on.
     if (heldByOwner && !owner && !heldOpen)
       return json(
