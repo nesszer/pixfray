@@ -2926,7 +2926,10 @@ try {
         await waitText(page, "#summary-title", /^Duels are live$/);
         await hidden(page, "#open-chat-setup", "no chat-setup shortcut while chat is live");
         await countIs(page, "#duels tbody tr", 2);
+        await page.click("#tab-rules");
+        await openSection(page, "rules", "history");
         await textHas(page, "#history tbody tr >> nth=1", /Heavy strike damage 35 HP → 30 HP/);
+        await page.click("#tab-live");
         await visibleIs(page, "#dev-open", role === "owner"); // on the Control room tab, shown first
         await textHas(page, "#stats", /Twitch chat\s*Connected/);
         await textHas(page, "#stats", /Duels\s*On\s*accepting commands/);
@@ -3009,12 +3012,14 @@ try {
         await openSection(page, "chat", "chat");
         await visibleIs(page, "#owner-chat", role === "owner");
         // the server refuses a mod's removePlayer (broadcaster or owner only), so a mod gets no Remove button on the
-        // players or ranks rows; the owner does
+        // players or ranks rows; the owner does. The rows draw when the Players tab opens.
+        await page.click("#tab-players");
         assert.equal(
           (await page.locator('[data-key^="remove:"], [data-key^="rank-remove:"]').count()) > 0,
           role === "owner",
           "Remove buttons for " + role,
         );
+        await page.click("#tab-chat");
         if (s.name === "1280") {
           // first try: Twitch says the broadcaster authorization is missing, so the page points at the reconnect link
           await page.click("#connect-chat");
@@ -3466,7 +3471,6 @@ try {
           events: [],
         }),
       );
-      await textHas(page, "#players tbody", /Vex/, "the live snapshot redraws the page");
       await attrIs(
         page,
         '#panel-rules [data-section-link="shop"]',
@@ -3489,6 +3493,9 @@ try {
         "cfg-petPriceCommon",
         "and the caret stays in the field being typed into",
       );
+      await page.click("#tab-players");
+      await textHas(page, "#players tbody", /Vex/, "opening Players draws the rows the snapshot brought while hidden");
+      await page.click("#tab-rules");
       // the !fray reminder sits in the Chat bot group of Duels: a snapshot that drops the chat keeps the typed value on screen
       await openSection(page, "rules", "duels");
       await typeInto(page, "#cfg-reminderMin", "45");
