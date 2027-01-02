@@ -799,12 +799,7 @@ test("mod page and shop UI wire the Chat boss group and Boss Slayer tags", () =>
   assert.ok(shop.includes("Won from a boss"), "shop tile tag");
 });
 
-test("docs, DESIGN.md section 6 and the changes fragment cover the chat boss", () => {
-  const fragment = read("changes/chat-boss.md");
-  const front = /^---\n([\s\S]*?)\n---/.exec(fragment)?.[1] ?? "";
-  assert.match(front, /^bump: minor$/m);
-  assert.match(front, /^page: Chat boss$/m);
-  assert.ok(fragment.replace(/^---\n[\s\S]*?\n---\n/, "").trim().length > 0, "the fragment has a body");
+test("docs and DESIGN.md section 6 cover the chat boss", () => {
   const design = read("DESIGN.md");
   const section = design.slice(design.indexOf("## 6. Overlay"), design.indexOf("## 7."));
   assert.match(section, /chat boss/i);

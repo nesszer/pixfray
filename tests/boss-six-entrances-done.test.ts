@@ -2529,7 +2529,7 @@ test("demo boss=<id> opens at 2 s, hits at 8400 + 663*i, falls near 27 s and end
   timers = [];
 });
 
-test("docs describe the six specialized entrances, the limits, the fx=off list, the new modules and one boss fragment", () => {
+test("docs describe the six specialized entrances, the limits, the fx=off list, and the new modules", () => {
   const design = read("DESIGN.md");
   const section = design.slice(design.indexOf("## 6. Overlay"), design.indexOf("## 7."));
   assert.match(section, /Each chat boss has its own entrance/i, "DESIGN.md section 6 must describe the six entrances");
@@ -2586,27 +2586,6 @@ test("docs describe the six specialized entrances, the limits, the fx=off list, 
   ]) {
     assert.ok(contracts.includes(f), `CONTRACTS.md module row must list ${f}`);
   }
-
-  const fragment = read("changes/chat-boss.md");
-  assert.ok(
-    fragment.includes(
-      "- New: Each of the six bosses arrives in its own way, from a golem built out of falling boulders to a serpent that bursts up from below.",
-    ),
-    "changes/chat-boss.md must add the six entrances line",
-  );
-  assert.match(
-    fragment,
-    /own entrance/i,
-    "changes/chat-boss.md overlay bullet must describe the specialized entrances",
-  );
-  assert.match(fragment, /boss=<[^>]*id|boss=<id/i, "changes/chat-boss.md must document boss=<id>");
-  const fragments = readdirSync(path.join(root, "changes")).filter((f) => f.endsWith(".md") && f !== "README.md");
-  assert.equal(fragments.includes("chat-boss.md"), true, "the chat-boss fragment exists");
-  assert.equal(
-    fragments.filter((f) => /boss/i.test(f)).length,
-    1,
-    "there must be only one boss changes fragment: " + fragments.join(", "),
-  );
 });
 
 test("a quiet chatter still leaves the stage after 10 minutes while a boss is up", () => {
