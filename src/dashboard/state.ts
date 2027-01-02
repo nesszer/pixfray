@@ -92,9 +92,13 @@ export const state: {
 };
 
 export const stage = addStage($<HTMLCanvasElement>("#preview"));
-// The 3D fighter loads after the page works; without WebGL or under reduced motion the card keeps the 2D stage.
+// The 3D fighter loads after the page's first paint (startFighter3d); without WebGL or under reduced motion the card keeps the 2D stage.
 let fighter3d: Fighter3D | null = null;
-if (!navigator.connection?.saveData && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+let fighter3dStarted = false;
+export function startFighter3d() {
+  if (fighter3dStarted) return;
+  fighter3dStarted = true;
+  if (navigator.connection?.saveData || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   import("../fighter3d.ts")
     .then(({ createFighter3D }) => {
       try {
