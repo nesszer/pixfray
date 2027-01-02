@@ -14,6 +14,7 @@ export const BROADCASTER_CONFIG_KEYS: readonly string[] = [
   "giveMinDuels",
   "lootEveryMin",
   "lootWindowSec",
+  "lootNothingPct",
   "lootStreamerLuck",
   "lootOwnedCommon",
   "lootOwnedRare",

@@ -1,5 +1,6 @@
 // Chat boss (version 1): the six catalog bosses, the health and damage rolls, the exact chat lines and the channels
 // that run bosses. Pure: the roll takes its random source; storage and chat live in room-boss.ts.
+import { BOSS_SOUND_IDS, isBossSoundStyle } from "../types/boss-sounds.ts";
 import { intIn, lootRuns, parseChannelList } from "./loot.ts";
 import type { Env } from "./env.ts";
 
@@ -40,7 +41,11 @@ export const BOSS_CONFIG_CHECKS = {
   bossWinDollars: intIn(0, 500),
   bossLossDollars: intIn(0, 500),
   bossAuto: (value: unknown) => typeof value === "boolean",
+  bossSounds: isBossSoundStyle,
 };
+
+/** A stored bossSounds value, or classic when it isn't one of the styles. */
+export const cleanBossSounds = (value: unknown) => (isBossSoundStyle(value) ? value : BOSS_SOUND_IDS[0]);
 
 /** The boss channels: BOSS_CHANNELS (JSON array of logins or "*" for every channel, set from site.config.js), else none. */
 export function bossChannels(env: Pick<Env, "BOSS_CHANNELS"> | undefined): string[] {

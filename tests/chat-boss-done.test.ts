@@ -673,6 +673,7 @@ test("cosmetics and shop: Boss Slayer is a boss-only title, never sold or rolled
   const prices = {
     lootOwnedCommon: 25,
     lootOwnedRare: 50,
+    lootNothingPct: 0,
     recolorPrice: 20,
     petColorPrice: 20,
     accessoryPrice: 25,

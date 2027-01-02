@@ -36,6 +36,7 @@ test("a mod cannot change economy, loot or price config keys, or roll back confi
     { lootEveryMin: 10 },
     { bossWinDollars: 500 },
     { bossLossDollars: 500 },
+    { lootNothingPct: 0 },
     { petSlotPrice: 1 },
     { initialElo: 1 },
   ]) {
