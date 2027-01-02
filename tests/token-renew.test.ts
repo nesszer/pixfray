@@ -119,3 +119,53 @@ test("a 200 with an unreadable body keeps the reconnect error", async (t) => {
   });
   assert.equal(await stored(), "refresh-1");
 });
+
+test("concurrent validations share one renewal and one validation check", async (t) => {
+  const { env, stored } = await setup();
+  const a = must(await openBroadcaster(env, "somechannel"));
+  const b = must(await openBroadcaster(env, "somechannel"));
+  let tokens = 0,
+    validates = 0;
+  t.mock.method(globalThis, "fetch", async (url: string | URL | Request, init: RequestInit = {}) => {
+    if (String(url) === "https://id.twitch.tv/oauth2/token") {
+      tokens++;
+      return Response.json({ access_token: "access-2", refresh_token: "refresh-2", scope: SCOPES });
+    }
+    validates++;
+    if (new Headers(init.headers).get("Authorization") !== "OAuth access-2")
+      return Response.json({ message: "invalid access token" }, { status: 401 });
+    return Response.json({ client_id: SECRETS.TWITCH_CLIENT_ID, user_id: "1", login: "somechannel", scopes: SCOPES });
+  });
+  const checks = await Promise.all([a.validate(), b.validate(), a.validate()]);
+  assert.deepEqual(checks, [
+    { scopes: SCOPES, checked: true },
+    { scopes: SCOPES, checked: true },
+    { scopes: SCOPES, checked: true },
+  ]);
+  assert.equal(tokens, 1, "one renewal for all concurrent checks");
+  assert.equal(validates, 2, "one initial check and one after the renewal");
+  assert.equal(await stored(), "refresh-2");
+});
+
+test("concurrent Helix 401s share one renewal", async (t) => {
+  const { env, stored } = await setup();
+  const a = must(await openBroadcaster(env, "somechannel"));
+  const b = must(await openBroadcaster(env, "somechannel"));
+  let tokens = 0;
+  t.mock.method(globalThis, "fetch", async (url: string | URL | Request, init: RequestInit = {}) => {
+    if (String(url) === "https://id.twitch.tv/oauth2/token") {
+      tokens++;
+      return Response.json({ access_token: "access-2", refresh_token: "refresh-2", scope: SCOPES });
+    }
+    return new Headers(init.headers).get("Authorization") === "Bearer access-2"
+      ? Response.json({ data: [] })
+      : new Response("expired", { status: 401 });
+  });
+  const rs = await Promise.all([a.helix("/moderation/moderators"), b.helix("/moderation/moderators")]);
+  assert.deepEqual(
+    rs.map((r) => r.status),
+    [200, 200],
+  );
+  assert.equal(tokens, 1, "one renewal shared by both Helix calls");
+  assert.equal(await stored(), "refresh-2");
+});

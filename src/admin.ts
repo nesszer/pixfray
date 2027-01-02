@@ -110,12 +110,16 @@ const dropParam = (name: string) => {
 };
 
 async function init() {
+  // Start the three checks together: the gate needs the session and access, and the arena read can finish meanwhile.
+  const sessionAnswer = api("/api/session");
+  const accessAnswer = api("/api/access/" + CHANNEL);
+  const adminAnswer = api("/api/admin/" + CHANNEL);
   // a slow or rate-limited check shouldn't leave the gate blank: offer sign-in while it finishes
   const slow = setTimeout(
     () => gate("Still checking your access. If you aren't signed in yet, sign in with Twitch.", [signIn()]),
     1500,
   );
-  const session = parseAnswer(await api("/api/session"), parseSession, "the session");
+  const session = parseAnswer(await sessionAnswer, parseSession, "the session");
   clearTimeout(slow);
   S.session = session.ok ? session.data : null;
   renderWho($("#who"), S.session, signOut, signOutEverywhere);
@@ -140,7 +144,7 @@ async function init() {
   }
   // A signed-in streamer never sees the bare page: the Worker sends them to their own channel's controls (worker.ts ownAdmin).
   const login = S.session.user.login;
-  const access = parseAnswer(await api("/api/access/" + CHANNEL), parseAccess, "the access check");
+  const access = parseAnswer(await accessAnswer, parseAccess, "the access check");
   S.access = access.ok ? access.data : null;
   if (!S.access?.canManage && BARE)
     return gate(
@@ -180,7 +184,7 @@ async function init() {
   initTermsNotice();
   $("#dev-link").hidden = $("#dev-section").hidden = !S.access.owner;
   $("#owner-chat").hidden = !S.access.owner || CHANNEL !== site.defaultChannel;
-  const [loaded] = await Promise.all([load(), loadLeaderboard(), loadCustom(), loadPets(), loadSprites()]);
+  const [loaded] = await Promise.all([load(adminAnswer), loadLeaderboard(), loadCustom(), loadPets(), loadSprites()]);
   // every control reads S.admin, so without the arena the gate stays up (load already gated a 401 or 403)
   if (!S.admin)
     return loaded === false ? retry("Couldn't load the arena right now. Try again in a minute.") : undefined;

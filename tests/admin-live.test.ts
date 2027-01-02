@@ -100,7 +100,7 @@ type Admin = {
 };
 type State = {
   S: { admin: Admin | null; leaderboard: { username: string }[]; socket: FakeSocket | null };
-  load(): Promise<unknown>;
+  load(prefetched?: Promise<{ ok: boolean; status: number; data: unknown }>): Promise<unknown>;
   loadLeaderboard(): Promise<void>;
   connectLive(): void;
   liveChat(a: Admin): { connected?: boolean };
@@ -179,4 +179,53 @@ test("bug-33: a live snapshot that connects chat turns the chat status connected
   assert.equal(liveChat(admin()).connected, true);
   await tick();
   assert.ok(reads.length > reads0, "the connected flip reloads the admin read");
+});
+
+test("load() uses a prefetched admin answer without asking the server again", async () => {
+  const before = reads.length;
+  let fetched = false;
+  const saved = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    fetched = true;
+    return saved(url);
+  };
+  try {
+    const prefetched = Promise.resolve({
+      ok: true,
+      status: 200,
+      data: {
+        channel: "nesszerra",
+        revision: 7,
+        configVersion: 1,
+        config,
+        paused: false,
+        round: 0,
+        players: [],
+        duels: [],
+        events: [],
+        history: [],
+        chat: { connected: false },
+        chatBot: { login: "pixfray" },
+      },
+    });
+    assert.equal(await load(prefetched), true);
+    assert.equal(admin().revision, 7);
+    assert.equal(fetched, false, "load() did not fetch the admin read again");
+    assert.equal(reads.length, before);
+  } finally {
+    globalThis.fetch = saved;
+  }
+});
+
+test("static: src/admin.ts starts session, access and admin reads together, gates signed-out before using them", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../src/admin.ts", import.meta.url), "utf8");
+  const session = src.indexOf('api("/api/session")');
+  const access = src.indexOf('api("/api/access/" + CHANNEL)');
+  const admin = src.indexOf('api("/api/admin/" + CHANNEL)');
+  assert.ok(session > 0 && access > session && admin > access, "the three reads start together");
+  const gate = src.indexOf("if (!S.session.user)");
+  assert.ok(gate > admin, "the signed-out gate still runs before the access and admin answers are used");
+  assert.match(src, /load\(adminAnswer\)/, "the arena read uses the prefetched answer");
+  assert.match(src, /const access = parseAnswer\(await accessAnswer/);
 });

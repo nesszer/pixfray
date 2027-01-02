@@ -13,6 +13,8 @@ import { PLATFORM_CAPS, channelPlatform, userPlatform } from "./platforms.ts";
 const modLookupBlockedUntil = new Map<string, number>();
 const MOD_BLOCK_MAX_MS = 60000,
   MOD_BLOCK_NO_HEADER_MS = 5000;
+// One moderator lookup at a time per channel and user: concurrent requests share the Helix call and its verdict.
+const modLookups = new Map<string, Promise<Access>>();
 
 const verdict = (moderator: boolean, reason = moderator ? "" : "Current Twitch moderator role required"): Access => ({
   owner: false,
@@ -44,28 +46,50 @@ export async function access(
   if (cached !== null) return verdict(cached === true);
   if ((modLookupBlockedUntil.get(channel) ?? 0) > Date.now())
     throw new Error("Current moderator role cannot be verified");
-  const broadcaster = await openBroadcaster(env, channel, read);
-  if (!broadcaster) return verdict(false, "Broadcaster must connect moderator authorization");
-  const { scopes, checked } = await broadcaster.validate();
-  if (checked && !scopes.includes("moderation:read")) throw new Error("Broadcaster authorization is invalid");
-  // The minute starts when Twitch is asked: a slow answer is kept for less time, and one older than a minute is used once, not kept.
-  const asked = Date.now();
-  const r = await broadcaster.helix(
-    "/moderation/moderators?broadcaster_id=" + broadcaster.userId + "&user_id=" + encodeURIComponent(user.id),
-  );
-  if (r.status === 429) {
-    const wait = resetWaitMs(r.headers.get("Ratelimit-Reset")) ?? MOD_BLOCK_NO_HEADER_MS;
-    modLookupBlockedUntil.set(channel, Date.now() + Math.min(wait, MOD_BLOCK_MAX_MS));
+  const lookup = async (): Promise<Access> => {
+    const broadcaster = await openBroadcaster(env, channel, read);
+    if (!broadcaster) return verdict(false, "Broadcaster must connect moderator authorization");
+    const helixPath =
+      "/moderation/moderators?broadcaster_id=" + broadcaster.userId + "&user_id=" + encodeURIComponent(user.id);
+    let r: Response;
+    let validation: { scopes: string[]; checked: boolean };
+    // The minute starts when Twitch is asked: a slow answer is kept for less time, and one older than a minute is used once, not kept.
+    let asked: number;
+    // The hourly token check runs beside the mod lookup when the stored scopes say it can only succeed; without that
+    // scope the check runs first because it decides whether the lookup may run at all.
+    if (broadcaster.scopes().includes("moderation:read")) {
+      const check = broadcaster.validate();
+      asked = Date.now();
+      [r, validation] = await Promise.all([broadcaster.helix(helixPath), check]);
+    } else {
+      validation = await broadcaster.validate();
+      asked = Date.now();
+      r = await broadcaster.helix(helixPath);
+    }
+    if (validation.checked && !validation.scopes.includes("moderation:read"))
+      throw new Error("Broadcaster authorization is invalid");
+    if (r.status === 429) {
+      const wait = resetWaitMs(r.headers.get("Ratelimit-Reset")) ?? MOD_BLOCK_NO_HEADER_MS;
+      modLookupBlockedUntil.set(channel, Date.now() + Math.min(wait, MOD_BLOCK_MAX_MS));
+    }
+    const mods = await answer(r, parseModerators);
+    if (!mods) throw new Error("Current moderator role cannot be verified");
+    const moderator = mods.includes(user.id);
+    const expires = asked + 60000;
+    if (Date.now() < expires) {
+      // The answer is known, so it doesn't wait for the write; whoever takes it in after() reports a failed one. The next request then asks Twitch again.
+      const kept = record(env, cacheKey, moderator, expires);
+      if (after) after(kept);
+      else await kept;
+    }
+    return verdict(moderator);
+  };
+  let running = modLookups.get(cacheKey);
+  if (!running) {
+    running = lookup().finally(() => {
+      if (modLookups.get(cacheKey) === running) modLookups.delete(cacheKey);
+    });
+    modLookups.set(cacheKey, running);
   }
-  const mods = await answer(r, parseModerators);
-  if (!mods) throw new Error("Current moderator role cannot be verified");
-  const moderator = mods.includes(user.id);
-  const expires = asked + 60000;
-  if (Date.now() < expires) {
-    // The answer is known, so it doesn't wait for the write; whoever takes it in after() reports a failed one. The next request then asks Twitch again.
-    const kept = record(env, cacheKey, moderator, expires);
-    if (after) after(kept);
-    else await kept;
-  }
-  return verdict(moderator);
+  return await running;
 }

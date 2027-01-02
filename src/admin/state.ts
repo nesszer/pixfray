@@ -175,9 +175,9 @@ async function gateProof() {
 }
 let asked = 0,
   drawn = 0;
-export async function load() {
+export async function load(prefetched?: ReturnType<typeof api>) {
   const ask = ++asked;
-  const r = parseAnswer(await api("/api/admin/" + CHANNEL), parseAdmin, "the arena state");
+  const r = parseAnswer(await (prefetched ?? api("/api/admin/" + CHANNEL)), parseAdmin, "the arena state");
   if (ask < drawn) return true; // a newer answer is already on screen
   if (r.status === 401 || r.status === 403)
     return gate("Your access changed: " + errorText(r) + ". Reload to check again.", [
