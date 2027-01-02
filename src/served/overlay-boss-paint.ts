@@ -35,6 +35,7 @@ import {
   bossScale,
   clamp01,
   frac,
+  numberBaseY,
 } from "./overlay-boss-rules.ts";
 import {
   BOSS_CAPS,
@@ -274,14 +275,15 @@ function signBar(bx: number, bossTop: number) {
 function numberSpot(slot: number) {
   const m = layoutOf(boss!); // !: only called while a boss is up
   const bar = signBar(bossPlaceX(m.cellW, m.scale, width), FLOOR_Y() - m.bodyH);
-  const rows = Math.max(1, Math.min(BOSS_CAPS.MAX_FLOAT_LABELS, Math.floor(bar.bottom / NUMBER_ROW_H)));
-  return { right: bar.left - 14, y: Math.round(bar.bottom - (slot % rows) * NUMBER_ROW_H) };
+  const base = numberBaseY(bar.bottom, FLOOR_Y(), size);
+  const rows = Math.max(1, Math.min(BOSS_CAPS.MAX_FLOAT_LABELS, Math.floor(base / NUMBER_ROW_H)));
+  return { right: bar.left - 14, y: base - (slot % rows) * NUMBER_ROW_H };
 }
 /** The box fighter text stays out of: the win banner, or the sign and its number column while the boss fights. */
 export function bossTextBox(clock: number): Box | null {
   const b = boss;
   if (!b || b.phase !== "active") return bossResultBox(clock);
-  if (b.fresh && clock < b.enteredAt + entranceFor(b.bossId).times.nameAt) return null;
+  if (b.fresh && clock < b.enteredAt + entranceFor(b.bossId).times.mainAt) return null; // from the landing, so "OOF!" keeps one place
   const m = layoutOf(b);
   const pk = signPk();
   const bar = signBar(bossPlaceX(m.cellW, m.scale, width), FLOOR_Y() - m.bodyH);

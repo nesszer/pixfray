@@ -124,6 +124,11 @@ export function bossScale(h0: number, fighterSize: number, stageHeight: number) 
   while (scale > 1 && h0 * scale > 0.45 * stageHeight) scale--;
   return scale;
 }
+/** The lowest baseline of the damage numbers: level with the health bar, but above the tallest duelist (a pet overhead,
+ * then the bar, its numbers and the die), who can outgrow a short boss at the small overlay sizes. */
+export function numberBaseY(barBottom: number, floorY: number, fighterSize: number) {
+  return Math.round(Math.min(barBottom, floorY - 110 - 2.5 * fighterSize));
+}
 /** Where the boss's opaque box is centered: always on the right side of the stage. */
 export function bossPlaceX(cellW: number, scale: number, stageWidth: number) {
   return Math.max(stageWidth / 2, stageWidth - Math.max(0.2 * stageWidth, (cellW * scale) / 2));

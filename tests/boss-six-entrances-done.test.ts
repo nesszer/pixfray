@@ -2657,3 +2657,37 @@ test("a landing tosses duelists by distance, keeps a blow's own text, and does n
   assert.equal(off.near.floatText?.text === "OOF!", false, "effects off: no text");
   resetAll();
 });
+
+test("boss damage numbers stay above a duelist's die at every overlay size, with and without a pet overhead", () => {
+  const pet = "duck";
+  const sizeBefore = stage.size;
+  const ids = ["golem", "ancient-treant", "eight-head-serpent"];
+  for (const id of ids) {
+    for (const px of [24, 28, 48, 60, 96]) {
+      for (const spot of ["", "above"]) {
+        resetAll();
+        stage.setSize(px);
+        const base = clock + 500_000;
+        clock = base;
+        const a = spawnPlayer("a", 1375, {});
+        spawnPlayer("b", 1565, {});
+        if (spot) Object.assign(a, { pet, petSpots: [spot], petSpot: spot });
+        stage.arena.duels = [{ id: "d1", a: "a", b: "b", status: "active", health: { a: 100, b: 100 } }];
+        bossMod.acceptBoss(OPEN({ bossId: id, openedAt: base - 20_000, closesAt: base + 60_000 }), base);
+        for (let t = 0; t <= 1500; t += 50) fullFrame(base + t);
+        bossMod.bossLabels.push({ text: "3 hits -62", color: "#ffffff", start: base + 1500, slot: 0 });
+        const list = fullFrame(base + 1550);
+        const number = list.find((o) => o.type === "fillText" && o.text === "3 hits -62");
+        const health = list.find(
+          (o) => o.type === "fillText" && /^\d+\/\d+$/.test(String(o.text)) && Math.abs(Number(o.x) - a.x) < 5,
+        );
+        const where = `${id} at ${px} px ${spot || "without a pet"}`;
+        assert.ok(number && health, `${where}: the number and the health text draw`);
+        const dieTop = Number(health.y) - 58; // the die is drawn 58 px over the health text's baseline
+        assert.ok(Number(number.y) + 6 <= dieTop, `${where}: number at ${String(number.y)}, die from ${dieTop}`);
+      }
+    }
+  }
+  stage.setSize(sizeBefore);
+  resetAll();
+});

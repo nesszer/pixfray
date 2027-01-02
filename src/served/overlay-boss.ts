@@ -270,6 +270,7 @@ function startTimeout(now: number, b: Boss, result: BossResult) {
   b.timedOut = result.hitters > 0;
   b.turned = false;
   throws.length = 0;
+  labels.length = 0; // the "got away" line takes their place
   b.batch = null;
   if (result.pay > 0) {
     for (const id of result.paid) {
