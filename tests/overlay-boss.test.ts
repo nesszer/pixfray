@@ -444,7 +444,8 @@ function bigRound(base: number, bossSounds: string) {
   const show = OPEN({ openedAt: base - 20_000, closesAt: base + 70_000, hp: 1000, maxHp: 1000 });
   acceptBoss(show, base);
   const hits = Array.from({ length: 20 }, (_, i) => ({ n: i + 1, userId: "r" + i, name: "R" + i, damage: 10 }));
-  for (const [i, h] of hits.entries()) stage.spawn(h.name, { userId: h.userId, label: h.name, x: 60 + i * 80 });
+  const crowd = hits.map((h, i) => stage.spawn(h.name, { userId: h.userId, label: h.name, x: 60 + i * 80 }));
+  for (const p of crowd) if (p) stage.players.set(p.key, p); // this stub stage has room for one: put the others back
   acceptBoss({ ...show, hp: 800, round: { n: 1, hits, struck: [], downMs: 0 } }, base + 10);
 }
 
