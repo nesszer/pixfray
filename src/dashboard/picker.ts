@@ -3,7 +3,7 @@ import { api, button, h, $, renderWho, signOut } from "../ui.ts";
 import { parseAnswer, parseSession } from "../parse.ts";
 import { CHARACTER_GROUPS } from "../character-groups.ts";
 import site from "../../site.config.js";
-import { thumb } from "./thumb.ts";
+import { thumb, startVoxThumb } from "./thumb.ts";
 import type { CatalogEntry } from "./thumb.ts";
 
 /** A channel's top fighter on the /play/ picker (server/worker.ts PickerData). */
@@ -40,6 +40,7 @@ export async function pickChannel() {
     return h("li", { "data-login": c }, link);
   });
   $("#channel-list").replaceChildren(...rows);
+  startVoxThumb();
   const input = $<HTMLInputElement>("#channel-q"),
     status = $("#channel-status"),
     full = list.ok && list.data?.full === true;

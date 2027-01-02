@@ -26,7 +26,12 @@ const redraw = () => voxJobs.forEach((make, c) => c.isConnected && voxThumb?.(c,
 // a hat, pet or accessory drawing module arriving changes how the tiles' looks draw
 const preview = document.querySelector<HTMLCanvasElement>("#preview3d"); // the fighter page; /play/ has none
 if (preview) onLooksReady(preview, redraw);
-if (!navigator.connection?.saveData) {
+let voxStarted = false;
+/** Loads the voxel thumbnails after the page's first paint; saveData keeps the flat sprites. */
+export function startVoxThumb() {
+  if (voxStarted) return;
+  voxStarted = true;
+  if (navigator.connection?.saveData) return;
   import("../voxthumb.ts")
     .then((m) => {
       voxThumb = m.voxThumb;

@@ -5,8 +5,8 @@ import { skyBackdrop } from "./scrub.ts";
 import { initSpriteMaker } from "./sprite-maker.ts";
 import { parseAnswer, parseProfileOrNone, parseSession, parseShop, parseStateConfig, parseAccess } from "./parse.ts";
 import type { Profile } from "./parse.ts";
-import { state, KINDS, emptyOwned, loadoutOf, entryOf, signedIn } from "./dashboard/state.ts";
-import type { KindKey } from "./dashboard/state.ts";
+import { state, KINDS, emptyOwned, loadoutOf, entryOf, signedIn, startFighter3d } from "./dashboard/state.ts";
+import type { KindKey, CatalogEntry } from "./dashboard/state.ts";
 import { renderHats, renderItems, renderPets, checkPicked, lookSprites, lookVox } from "./dashboard/shop.ts";
 import {
   renderBuilds,
@@ -30,7 +30,8 @@ import {
 } from "./dashboard/save.ts";
 import { renderCommands, loadCrown, loadLeaderboard } from "./dashboard/ranks.ts";
 import { clearPetSpotSelection } from "./dashboard/pet-spots.ts";
-import { startSignedInLoads, sameCatalog, applyAccessLater } from "./dashboard/load.ts";
+import { startSignedInLoads, catalogOrStatic, applyAccessLater } from "./dashboard/load.ts";
+import { startVoxThumb } from "./dashboard/thumb.ts";
 import "./dashboard/practice-view.ts";
 skyBackdrop();
 applyChannel();
@@ -184,25 +185,15 @@ async function init() {
     profile: loadProfile(),
     access: api("/api/access/" + CHANNEL).then((r) => parseAnswer(r, parseAccess, "the access check")),
   }));
-  // The static character list isn't rate-limited like /api, so the fighter and the grid draw before the channel data arrives.
-  const early = await api("/assets/characters.json");
-  let earlyCatalog: unknown[] | null = null;
-  if (early.ok && Array.isArray(early.data) && early.data.length) {
-    state.catalog = early.data;
-    earlyCatalog = early.data;
-    applyProfile(null);
-    renderCharacters();
-    renderAll();
-  }
   const [session, catalog, live, shop] = await calls;
   state.loading = false;
   // pets still work without the shop list
   const list = shop.ok ? shop : parseAnswer(await api("/api/pets/" + CHANNEL), parseShop, "the pet list");
   state.shop = list.ok ? list.data : null;
   state.session = session.ok ? session.data : null;
-  const channelCatalog = catalog.ok && Array.isArray(catalog.data) && catalog.data.length ? catalog.data : null;
-  const gridAlreadyDrawn = Boolean(earlyCatalog && channelCatalog && sameCatalog(earlyCatalog, channelCatalog));
-  if (channelCatalog && !gridAlreadyDrawn) state.catalog = channelCatalog; // else the early/static list stays
+  // The channel catalog carries custom characters; the static list is only fetched when it fails or is empty.
+  const channelCatalog = await catalogOrStatic<CatalogEntry>(catalog, () => api("/assets/characters.json"));
+  if (channelCatalog) state.catalog = channelCatalog;
   state.config = live.ok ? live.data : null;
   // the /play/ page's pick button offers this channel next time (src/intro/back.ts)
   if (live.ok) remember("pixfray:channel", CHANNEL);
@@ -213,7 +204,8 @@ async function init() {
     state.off = live.data.off;
     showOff(live.data.off);
   }
-  if (!gridAlreadyDrawn) renderCharacters();
+  applyProfile(null); // state.d needs a catalog-backed starting loadout before the grid and rail draw
+  renderCharacters();
   renderCommands();
   const signedInLoaded = await signedInCalls;
   if (signedInLoaded) {
@@ -224,6 +216,9 @@ async function init() {
   applyProfile(state.profile);
   if (signedIn()) remember(KNOWN_KEY, "1");
   renderAll();
+  // 3D and voxel thumbnails load after the page's first usable paint instead of competing with the catalog.
+  startFighter3d();
+  startVoxThumb();
   welcome();
   if (!restoreDraft()) loadOthers();
   loadLeaderboard();
