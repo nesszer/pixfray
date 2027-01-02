@@ -189,10 +189,10 @@ export const QUICK_COMMANDS: {
       data: given,
     };
   },
-  help: (room, { origin, channel }) => ({
-    reply: chatHelpText({ origin, channel, loot: lootRuns(room.env, channel), compact: compactOn(room, channel) }),
-    reason: "help",
-  }),
+  help(room, ask) {
+    const hasFighter = Boolean(getProfile(room, ask.userId, room.readState(ask.channel).config));
+    return { reply: chatHelpText({ ...ask, hasFighter, compact: compactOn(room, ask.channel) }), reason: "help" };
+  },
   changelog: (_room, { origin }) => ({ reply: chatChangelogText({ origin }), reason: "changelog" }),
   top: (room, { channel, origin, now }) => ({
     reply: chatTopText(leaderboard(room, channel, now, { top: 5 }), { origin, channel }),

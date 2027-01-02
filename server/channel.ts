@@ -24,7 +24,7 @@ import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
 import { ensureBalanceTriggers } from "./balances.ts";
 import { ensureSpriteSchema, SPRITE_COLUMNS } from "./sprites.ts";
-import { chatEventText, chatHelpText } from "./replies.ts";
+import { chatEventText, chatReminderText } from "./replies.ts";
 import { duelInactivityMs } from "./model.ts";
 import type { Duel, GameEvent, GameState, LootShow, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
@@ -1044,8 +1044,8 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec("UPDATE bot_reminder SET next_at = ? WHERE id = 1", now + state.config.reminderMin * 60000);
     try {
       if (!(await currentStream(this, channel, now)) || !(await botMayPost(this, channel))) return;
-      // The bot's timed reminder (config.reminderMin): the !fray line, which already lists the other commands.
-      const text = chatHelpText({ origin: row.origin, channel, compact: state.config.botCompact });
+      const { botCompact: compact, enabled: open } = state.config;
+      const text = chatReminderText({ origin: row.origin, channel, compact, open });
       const { out } = await sendAsBot(this, row, text, channel);
       if (out.sent) logRoomEvent(this, "command", "bot reminder sent", { channel, via: "reminder" });
       noteBotSent(this, channel, [out], "reminder");
