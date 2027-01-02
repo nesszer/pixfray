@@ -1,10 +1,11 @@
-// Chat boss (version 1): the six catalog bosses, the health and damage rolls, the exact chat lines and the channels
+// Chat boss (version 1): the catalog bosses, the health and damage rolls, the exact chat lines and the channels
 // that run bosses. Pure: the roll takes its random source; storage and chat live in room-boss.ts.
 import { BOSS_SOUND_IDS, isBossSoundStyle } from "../types/boss-sounds.ts";
 import { intIn, lootRuns, parseChannelList } from "./loot.ts";
 import type { Env } from "./env.ts";
 
-/** The six bosses from public/assets/characters.json: id and the label chat and the overlay show. */
+/** The bosses from public/assets/characters.json: id and the label chat and the overlay show. Viewers can also pick the
+ * first six as fighters; the rest are marked `boss: true` there, so only a boss fight shows them. */
 export const BOSSES: readonly (readonly [string, string])[] = [
   ["golem", "Golem"],
   ["frost-dragon", "Frost Dragon"],
@@ -12,6 +13,18 @@ export const BOSSES: readonly (readonly [string, string])[] = [
   ["shuten-oni", "Shuten Oni"],
   ["eight-head-serpent", "Eight Head Serpent"],
   ["bronze-giant", "Bronze Giant"],
+  ["lava-colossus", "Lava Colossus"],
+  ["thunder-titan", "Thunder Titan"],
+  ["void-devourer", "Void Devourer"],
+  ["seraph", "Seraph"],
+  ["skeleton-lord", "Skeleton Lord"],
+  ["stone-golem", "Stone Golem"],
+  ["gashadokuro", "Gashadokuro"],
+  ["fallen-immortal", "Fallen Immortal"],
+  ["jiaolong", "Jiaolong"],
+  ["nine-tail-spirit", "Nine Tail Spirit"],
+  ["jade-golem", "Jade Golem"],
+  ["jade-treant", "Jade Treant"],
 ];
 
 // One !hit joins the fight; from then on the fighter attacks by itself every round until the boss falls or leaves.
@@ -90,7 +103,7 @@ export function rollBossDamage(rand: () => number): number {
   return BOSS_DMG_MIN + Math.floor(rand() * (BOSS_DMG_MAX - BOSS_DMG_MIN + 1));
 }
 
-/** A uniform pick from the six bosses, never the same id twice in a row. */
+/** A uniform pick from the bosses, never the same id twice in a row. */
 export function pickBoss(rand: () => number, lastBossId: string): { id: string; name: string } {
   const pool = BOSSES.filter(([id]) => id !== lastBossId);
   const pick = pool[Math.min(pool.length - 1, Math.floor(rand() * pool.length))] ?? BOSSES[0];

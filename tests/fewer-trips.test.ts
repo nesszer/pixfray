@@ -88,6 +88,16 @@ test("save: a built-in character asks the room once, for the save itself", async
   assert.deepEqual(s.rooms, ["streamer_a /profile"]);
 });
 
+test("save: a boss-only character is refused before it reaches the room", async () => {
+  const s = await site();
+  s.env.ASSETS.fetch = async () => Response.json([{ id: "player" }, { id: "jaw", boss: true }]);
+  const cookie = await signIn(s.env, VIEWER);
+  s.reset();
+  const r = await call(s.env, "/api/profile/streamer_a", "POST", { ...LOOK, avatar: "jaw" }, cookie);
+  assert.deepEqual([r.status, r.body.error], [400, "That one only appears as a chat boss. Pick another character."]);
+  assert.deepEqual(s.rooms, ["streamer_a /dev/log"]);
+});
+
 test("save: the channel's own characters are still looked up, refused and matched as before", async () => {
   const own = [
     { id: "c-robot" },

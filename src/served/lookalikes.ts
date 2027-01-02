@@ -3,15 +3,103 @@
 // Found by comparing each sprite's first-frame alpha mask (cropped to its opaque box): members differ in at most
 // 5% of their opaque pixels, and the next closest pair differs in over 10%. A new recolour character goes here.
 export const LOOKALIKES: readonly (readonly string[])[] = [
-  ["pixel-blue", "pixel-diver", "pixel-green", "pixel-pink", "pixel-yellow"], // pixel adventurer recolours
-  ["npp-gold", "npp-mint", "npp-rose", "npp-sand", "npp-violet"], // pixel people in five palettes
-  ["goblin-battle-lord", "goblin-guard", "goblin-samurai", "goblin-soldier"], // armoured goblins, one body
-  ["goblin-centurion", "goblin-knight"], // helmeted goblin with shield
-  ["blue-samurai", "red-samurai"], // samurai in two colours
-  ["mv-skeleton", "mv-skeleton-blood"], // skeleton and its bloody recolour
-  ["mv-woman-knight", "mv-woman-thief", "mv-woman-warrior"], // one woman body, three outfits
-  ["alien-beige", "alien-green", "alien-pink"], // alien in three skins
-  ["toon-scout", "toon-traveler"], // toon explorer pair
+  ["pixel-blue", "pixel-diver", "pixel-green", "pixel-pink", "pixel-yellow"],
+  ["npp-gold", "npp-mint", "npp-rose", "npp-sand", "npp-violet"],
+  ["goblin-battle-lord", "goblin-guard", "goblin-samurai", "goblin-soldier", "goblin-brawler"],
+  ["goblin-centurion", "goblin-knight"],
+  ["blue-samurai", "red-samurai", "silver-samurai"],
+  ["mv-skeleton", "mv-skeleton-blood"],
+  ["mv-woman-knight", "mv-woman-thief", "mv-woman-warrior"],
+  ["alien-beige", "alien-green", "alien-pink", "yellow-alien"],
+  ["toon-scout", "toon-traveler"],
+  ["blob-blue", "blob-green", "blob-red", "blob-grey"],
+  ["hand-green", "hand-purple", "hand-red", "hand-yellow"],
+  ["round-green", "round-purple", "round-red", "round-yellow"],
+  ["square-green", "square-purple", "square-red", "square-yellow", "slime-block", "grass-block", "pixel-block"],
+  ["slime", "slime-green", "slime-blue", "ooze"],
+  ["river-snake", "snake"],
+  [
+    "hooded-assassin",
+    "night-stalker",
+    "shadow-blade",
+    "dark-rogue",
+    "crimson-shade",
+    "venom-rogue",
+    "violet-assassin",
+    "gloom-rogue",
+  ],
+  [
+    "gold-templar",
+    "gilded-knight",
+    "silver-shield-knight",
+    "azure-knight",
+    "cobalt-knight",
+    "scarlet-knight",
+    "ivory-knight",
+  ],
+  [
+    "blue-wizard",
+    "orb-mage",
+    "red-mage",
+    "green-sorcerer",
+    "amethyst-mage",
+    "violet-wizard",
+    "royal-mage",
+    "plum-cleric",
+    "teal-mage",
+    "dusk-mage",
+    "indigo-mage",
+  ],
+  [
+    "forest-archer",
+    "green-hat-ranger",
+    "scarf-archer",
+    "moss-ranger",
+    "jade-archer",
+    "cedar-archer",
+    "emerald-ranger",
+    "bone-archer",
+    "bronze-archer",
+  ],
+  ["ivory-cleric", "white-acolyte", "gold-acolyte", "amber-monk", "sun-paladin", "lime-healer", "cyan-cleric"],
+  [
+    "armored-skeleton",
+    "skeleton-archer",
+    "skeleton-lord",
+    "gashadokuro",
+    "bone-soldier",
+    "pixel-skeleton",
+    "pixel-skeleton-warrior",
+  ],
+  ["golem", "stone-golem", "jade-golem"],
+  ["zombie-walker", "pixel-zombie", "rotting-zombie"],
+  ["pixel-bat", "bat", "cave-bat", "bat-demon"],
+  ["crypt-spider", "spider", "cave-spider"],
+  [
+    "ghost",
+    "pale-ghost",
+    "pale-ghost-crimson",
+    "pale-ghost-gold",
+    "pale-ghost-violet",
+    "water-ghost",
+    "lantern-ghost",
+    "lantern-ghost-blue",
+    "lantern-ghost-purple",
+  ],
+  ["winged-cleric", "seraph"],
+  ["nine-tail-fox", "tamamo-court-lady", "nine-tail-spirit"],
+  ["ancient-treant", "jade-treant"],
+  ["shuten-oni", "red-oni", "blue-oni", "green-oni"],
+  ["ronin", "ronin-enemy"],
+  ["scarf-ninja", "ninja-black", "ninja-green", "enemy-ninja"],
+  ["spear-ashigaru", "matchlock-ashigaru"],
+  ["kappa", "kappa-blue"],
+  ["fox-spirit", "fox-spirit-silver"],
+  ["hopping-corpse", "hopping-corpse-purple", "hopping-corpse-red"],
+  ["foxfire", "foxfire-green", "foxfire-red"],
+  ["sword-spirit", "sword-spirit-blood", "sword-spirit-gold"],
+  ["spear-guard", "spear-guard-blue", "spear-guard-brown"],
+  ["wandering-swordsman", "swordsman-black", "swordsman-green", "swordsman-red"],
 ];
 
 const FAMILY = new Map<string, number>();

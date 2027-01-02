@@ -90,9 +90,9 @@ g.removeEventListener = () => {};
 g.innerWidth = 1920;
 g.innerHeight = 1080;
 g.devicePixelRatio = 1;
-// a bare canvas stand-in, only what the overlay calls
+// timers that never fire, so the test drives the frames itself
 g.setTimeout = (() => 1) as unknown as typeof setTimeout;
-// a bare canvas stand-in, only what the overlay calls
+// timers that never fire, so the test drives the frames itself
 g.setInterval = (() => 1) as unknown as typeof setInterval;
 g.clearTimeout = () => {};
 g.clearInterval = () => {};
