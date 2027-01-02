@@ -2691,3 +2691,40 @@ test("boss damage numbers stay above a duelist's die at every overlay size, with
   stage.setSize(sizeBefore);
   resetAll();
 });
+
+test("a duelist's OOF! keeps one side through the hop at every overlay size", () => {
+  const sizeBefore = stage.size;
+  const seen: string[] = [];
+  for (const id of ["golem", "frost-dragon", "ancient-treant", "shuten-oni", "eight-head-serpent", "bronze-giant"]) {
+    for (const px of [24, 42, 48, 60]) {
+      for (const spot of [1185, 1280, 1375]) {
+        resetAll();
+        stage.setSize(px);
+        const base = clock + 500_000;
+        clock = base;
+        spawnPlayer("a", spot, {});
+        spawnPlayer("b", spot + 190, {});
+        stage.arena.duels = [{ id: "d1", a: "a", b: "b", status: "active", hp: { a: 100, b: 100 } }];
+        bossMod.acceptBoss(OPEN({ bossId: id, openedAt: base, closesAt: base + 90_000 }), base);
+        let first: number[] | null = null;
+        for (let t = 0; t <= 4600; t += 40) {
+          const xs = fullFrame(base + t)
+            .filter((o) => o.type === "fillText" && o.text === "OOF!")
+            .map((o) => Number(o.x));
+          if (xs.length !== 2) continue;
+          first ??= xs;
+          const where = `${id} at ${px} px, x ${spot}, ${t} ms`;
+          const from = first;
+          assert.ok(
+            xs.every((x, i) => Math.abs(x - (from[i] ?? Number.NaN)) < 12),
+            `${where}: ${String(from)} to ${String(xs)}`,
+          );
+        }
+        if (first) seen.push(id);
+      }
+    }
+  }
+  assert.equal(new Set(seen).size, 6, "every boss's landing says OOF!");
+  stage.setSize(sizeBefore);
+  resetAll();
+});

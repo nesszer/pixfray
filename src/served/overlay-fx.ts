@@ -481,6 +481,7 @@ export type FloatItem = {
   clearY: number;
   healthTopY: number | null;
   barHalfW: number;
+  rise?: number; // px the fighter is still about to hop up
 };
 /** Floating hit text: starts clear above bars, bubbles, pets and hats, rises 30 px and fades, never bobs down. */
 export function drawFloatTexts(
@@ -531,7 +532,8 @@ export function drawFloatTexts(
       ft.extraLift = lift;
       const finalStart = baseStart - lift;
       const normalBox = wholeBox(x, finalStart);
-      if (healthTopY !== null && (ft.side !== undefined || Boolean(resultBox && overlaps(normalBox, resultBox)))) {
+      const reach = { ...normalBox, top: normalBox.top - (item.rise ?? 0) };
+      if (healthTopY !== null && (ft.side !== undefined || Boolean(resultBox && overlaps(reach, resultBox)))) {
         const startBase = Math.max(28, healthTopY + 8, resultBox ? resultBox.bottom + 24 : Number.NEGATIVE_INFINITY);
         if (ft.side === undefined) {
           const preferred: 1 | -1 = item.x <= width / 2 ? 1 : -1;

@@ -38,10 +38,17 @@ export function shockDuelists(place: number, accent: string, clock: number) {
   }
 }
 
+const hopPeak = (force: number) => size * (0.25 + 0.55 * force);
 /** How far up a shocked duelist is drawn right now, in px. */
 export function shockHop(p: Player, clock: number) {
   const k = shocks.get(p);
   const t = k ? (clock - k.start) / SHOCK_MS : 1;
   if (!k || t < 0 || t >= 1) return 0;
-  return Math.round(size * (0.25 + 0.55 * k.force) * Math.sin(Math.PI * t));
+  return Math.round(hopPeak(k.force) * Math.sin(Math.PI * t));
+}
+/** How much higher the hop still goes, in px, so the duelist's text picks its side once, before it rises. */
+export function shockRise(p: Player, clock: number) {
+  const k = shocks.get(p);
+  if (!k || clock < k.start || clock >= k.start + SHOCK_MS / 2) return 0;
+  return Math.ceil(hopPeak(k.force)) - shockHop(p, clock);
 }

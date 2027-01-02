@@ -5,7 +5,7 @@ import { accessorySwing, resetPetMotion, stepPeriodMs, updatePetMotion } from ".
 import type { DrawnPet, PetMotionOutput } from "./pet-motion.ts";
 import { steadyHead } from "./steady-head.ts";
 import { recoloredFrame, sweepRecolored } from "./recolor-cache.ts";
-import { shockHop } from "./overlay-boss-shock.ts";
+import { shockHop, shockRise } from "./overlay-boss-shock.ts";
 import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
 import {
   bossShowing,
@@ -650,6 +650,7 @@ function draw(now: number) {
         clearY,
         healthTopY: health ? healthTop(y, s, overheadLift) : null,
         barHalfW: health ? barWidthOf(s, room) / 2 : 0,
+        rise: shockRise(p, clock),
       });
     }
     if (health) {
