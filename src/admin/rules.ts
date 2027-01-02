@@ -144,6 +144,13 @@ const GROUPS: {
     section: "dollars",
     visible: (_, a) => Boolean(a.chatBot) && liveChat(a).connected === true && a.bossOn === true,
     fields: [
+      {
+        key: "bossAuto",
+        label: "Bosses come by themselves",
+        bool: true,
+        defaultOn: true,
+        hint: "While you're live, one comes every 45 to 60 minutes if at least 3 people are watching. !boss works either way, and both share the limit of 5 a day",
+      },
       { key: "bossSec", label: "Boss fight lasts", unit: "s", min: 30, max: 300 },
       { key: "bossWinDollars", label: "Each hitter gets when chat wins", unit: "$", min: 0, max: 500 },
       { key: "bossLossDollars", label: "Each hitter gets when it gets away", unit: "$", min: 0, max: 500 },

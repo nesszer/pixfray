@@ -128,6 +128,10 @@ The duel is rolled at once, the moment the challenge is accepted.
   at a time and at most 5 a UTC day. A boss never opens while a loot drop is open or still owes its summary, and a
   loot drop never opens during a boss; an automatic drop that falls due then comes shortly after the boss ends. Each
   refusal gets one plain line.
+- A boss also comes by itself while the stream is live: a random 45 to 60 minutes after the stream is noticed, and again
+  after each boss, `!boss` ones included. At least 3 people must be watching (Twitch's viewer count); with fewer it looks
+  again every 5 minutes. It waits for an open loot drop to finish and shares the 5-a-day limit with `!boss`. The
+  **Bosses come by themselves** switch on the Rules tab (`bossAuto`, on by default) turns this off; `!boss` still works.
 - Everyone can type `!hit`, even without a saved fighter. Each viewer gets 5 counted hits per boss, at least 4 seconds
   apart. A hit does a random whole number from 10 to 30. Hats, levels and pets change nothing, so a newcomer counts as
   much as a regular. A hit that can't count (no boss open, all 5 used, or still inside the 4 seconds) is treated as

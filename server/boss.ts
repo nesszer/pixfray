@@ -24,12 +24,18 @@ export const BOSS_MAX_PER_DAY = 5;
 export const BOSS_TITLE_ID = "slayer";
 export const BOSS_TITLE_LABEL = "Boss Slayer";
 export const BOSS_PAID_CAP = 100;
+// Automatic bosses (config bossAuto): a random wait between two, and how many must be watching for one to come.
+export const BOSS_AUTO_MIN_MS = 45 * 60_000;
+export const BOSS_AUTO_MAX_MS = 60 * 60_000;
+export const BOSS_AUTO_VIEWERS = 3;
+export const BOSS_AUTO_QUIET_RETRY_MS = 5 * 60_000;
 
 /** The boss config checks (server/game.ts CONFIG_CHECKS): whole numbers in range. */
 export const BOSS_CONFIG_CHECKS = {
   bossSec: intIn(30, 300),
   bossWinDollars: intIn(0, 500),
   bossLossDollars: intIn(0, 500),
+  bossAuto: (value: unknown) => typeof value === "boolean",
 };
 
 /** The boss channels: BOSS_CHANNELS (JSON array of logins or "*" for every channel, set from site.config.js), else none. */
@@ -42,6 +48,10 @@ export function bossRuns(env: Pick<Env, "BOSS_CHANNELS"> | undefined, channel: s
   const list = bossChannels(env);
   return list.includes("*") || list.includes(channel);
 }
+
+/** How long until the next automatic boss: a random 45 to 60 minutes. */
+export const bossAutoWait = (rand: () => number): number =>
+  BOSS_AUTO_MIN_MS + Math.floor(rand() * (BOSS_AUTO_MAX_MS - BOSS_AUTO_MIN_MS + 1));
 
 /** A UTC day number, for the five-bosses-a-day cap. */
 export const utcDay = (now: number): number => Math.floor(now / 86_400_000);

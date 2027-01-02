@@ -85,6 +85,7 @@ const config = {
   bossSec: 90,
   bossWinDollars: 10,
   bossLossDollars: 3,
+  bossAuto: true,
   overlayShown: true,
   overlayBubbles: true,
   overlayFx: true,
