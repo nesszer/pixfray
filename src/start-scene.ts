@@ -76,6 +76,9 @@ const SETTLE = [3.2, 1.8, 4.2, 5.5, 1.5]; // reduced motion: the second of each 
 const BLOW = 1.5, // seconds one blow takes, and when in it the hit lands
   HIT = 0.62;
 
+/** Lets the page answer between setup steps so the arena build is not one long freeze. */
+const yieldTurn = () => new Promise<void>((go) => setTimeout(go));
+
 /** Loads the art, builds the arena and starts it. Rejects without WebGL or when a picture can't load. */
 export async function startScene(parts: Parts): Promise<Scene> {
   const { canvas, tags, progress, copyEnd, copyLeft, calm, onFail } = parts,
@@ -96,6 +99,22 @@ export async function startScene(parts: Parts): Promise<Scene> {
   let now = 0; // the arena's clock: it slows down for a hard hit
   const cast = await createCastBuild({ scene, tags, idle, sheets, shadows, onboarding, now: () => now }),
     { units, builders, hosts, everyone, crowd, raiders, guests } = cast;
+  // The rest of the cast's pictures start loading now, in parallel with the world build; bodies build after the first drawing.
+  let failReady = false,
+    failPending = false;
+  const loader = createCastLoader({
+    units,
+    builders,
+    idle,
+    sheets,
+    progress,
+    onError: (error) => {
+      if (error !== undefined) reportError(error);
+      if (failReady) fail();
+      else failPending = true;
+    },
+  });
+  loader.prefetch();
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -104,9 +123,11 @@ export async function startScene(parts: Parts): Promise<Scene> {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
   scene.fog = new THREE.FogExp2(0x0d0906, 0.02);
+  await yieldTurn();
   const sky = buildSky();
   scene.add(sky);
   bakeNightEnv(renderer, scene);
+  await yieldTurn();
   scene.add(...hosts.map((f) => f.root)); // after the bake, which would reflect them
   const lights = addNightLights(scene, {
     hemi: 0.7,
@@ -117,8 +138,10 @@ export async function startScene(parts: Parts): Promise<Scene> {
     shadowBox: { left: -5, right: 5, top: 5, bottom: -5 },
   });
   lights.key.castShadow = shadows;
-  const island = buildIsland({ shadows }),
-    lanterns = buildLanterns(),
+  await yieldTurn();
+  const island = buildIsland({ shadows });
+  await yieldTurn();
+  const lanterns = buildLanterns(),
     embers = buildEmbers(small ? 400 : 1100),
     islets = buildIslets(),
     clouds = buildClouds(),
@@ -556,6 +579,7 @@ export async function startScene(parts: Parts): Promise<Scene> {
 
   // The graphics programs first, built while the page still answers: the first drawing would wait for all of them.
   // Best effort: what isn't ready in time is built when it is drawn.
+  await yieldTurn();
   renderer.setRenderTarget(drawn); // a program depends on what it draws into
   await Promise.race([renderer.compileAsync(scene, camera).catch(() => {}), new Promise((go) => setTimeout(go, 3000))]);
   await drained(renderer.getContext());
@@ -594,18 +618,6 @@ export async function startScene(parts: Parts): Promise<Scene> {
       fail();
     }
   }
-  // The rest of the cast loads and builds after the first drawing: pictures in parallel, bodies one per idle slice.
-  const loader = createCastLoader({
-    units,
-    builders,
-    idle,
-    sheets,
-    progress,
-    onError: (error) => {
-      if (error !== undefined) reportError(error);
-      fail();
-    },
-  });
   const targetScene = () => Math.round(clamp(progress() / 4) * 4);
   const sizes = new ResizeObserver(() =>
       safely(() => {
@@ -617,6 +629,8 @@ export async function startScene(parts: Parts): Promise<Scene> {
       seen = all.at(-1)?.isIntersecting ?? true;
       last = 0;
     });
+  failReady = true;
+  if (failPending) fail();
   canvas.addEventListener("webglcontextlost", fail, { signal });
   document.addEventListener("visibilitychange", () => (last = 0), { signal });
   if (!calm)

@@ -113,12 +113,67 @@ test("the start page uses the small dom module and defers the rest of the cast",
     loader = read("src/start-cast-loader.ts");
   assert.ok(build.includes("castUnits("), "the cast module plans the background cast");
   assert.ok(scene.includes("startRest()"), "the rest starts after the first drawing");
+  assert.ok(scene.includes("loader.prefetch()"), "the rest of the pictures are requested during the world build");
   assert.ok(
     scene.includes("if (loader.ready(targetScene())) step(0.001);"),
     "a restored later scene waits for its cast before its first drawing",
   );
   assert.ok(loader.includes("startRest"), "the loader builds the rest");
+  assert.ok(loader.includes("prefetch"), "the loader can request pictures before the first drawing");
   assert.equal(scene.includes("const ids = new Set("), false, "all 27 fighters are not loaded before the first frame");
+});
+
+test("prefetch asks for the rest of the cast's pictures without building until startRest", async () => {
+  const units = castUnits(hosts, guests, crowd, raids);
+  const asked: string[] = [];
+  const built: string[] = [];
+  const builders = new Map(units.map((u) => [u.key, () => void built.push(u.key)]));
+  const loader = createCastLoader({
+    units,
+    builders,
+    idle: new Map(),
+    sheets: new Map(),
+    progress: () => 0,
+    onError: () => assert.fail("no picture should fail"),
+    load: async (url) => {
+      asked.push(url);
+      return picture;
+    },
+  });
+  loader.prefetch();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(asked.includes("/assets/idle/twin-blade.png"), "the remaining pictures are requested early");
+  assert.ok(asked.includes("/assets/twin-blade.png"), "attack sheets are requested early too");
+  assert.deepEqual(built, [], "nothing is built before startRest");
+  loader.startRest();
+  for (let i = 0; i < 100 && loader.done.size < units.length; i++)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  loader.stop();
+  assert.equal(loader.done.size, units.length, "startRest builds every prefetched unit");
+});
+
+test("the pump builds ready units in one short slice instead of one per 50 ms timer", async () => {
+  const units = castUnits(hosts, guests, crowd, raids);
+  const built: string[] = [];
+  const loader = createCastLoader({
+    units,
+    builders: new Map(units.map((u) => [u.key, () => void built.push(u.key)])),
+    idle: new Map(),
+    sheets: new Map(),
+    progress: () => 0,
+    onError: () => assert.fail("no picture should fail"),
+    load: async () => picture,
+  });
+  loader.prefetch();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const at = performance.now();
+  loader.startRest();
+  for (let i = 0; i < 200 && loader.done.size < units.length; i++)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  const took = performance.now() - at;
+  loader.stop();
+  assert.equal(built.length, units.length);
+  assert.ok(took < 400, "all ready units build within the budget, not one per 50 ms slice: " + took.toFixed(0) + " ms");
 });
 
 test("the cast loader finishes every unit in order before resolving in all-now mode", async () => {
@@ -143,6 +198,40 @@ test("the cast loader finishes every unit in order before resolving in all-now m
   );
   assert.equal(loader.done.size, units.length);
   assert.deepEqual(errors, []);
+});
+
+test("reduced motion waits for prefetched pictures still in flight before building", async () => {
+  const units = castUnits(hosts, guests, crowd, raids);
+  const built: string[] = [];
+  const errors: unknown[] = [];
+  const gates: (() => void)[] = [];
+  const loader = createCastLoader({
+    units,
+    builders: new Map(units.map((u) => [u.key, () => void built.push(u.key)])),
+    idle: new Map(),
+    sheets: new Map(),
+    progress: () => 0,
+    onError: (error) => errors.push(error),
+    load: () =>
+      new Promise<HTMLImageElement>((resolve) => {
+        gates.push(() => resolve(picture));
+      }),
+  });
+  loader.prefetch();
+  assert.ok(gates.length > 0, "prefetch starts the loads");
+  const all = loader.loadAll();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(built, [], "no builder runs while prefetched pictures are still loading");
+  assert.deepEqual(errors, []);
+  for (const go of gates) go();
+  await all;
+  assert.deepEqual(
+    built,
+    units.map((u) => u.key),
+    "every unit is built in order once the pictures resolve",
+  );
+  assert.deepEqual(errors, []);
+  assert.equal(loader.done.size, units.length);
 });
 
 test("each cast picture url is requested once, even when units share an idle picture", async () => {
