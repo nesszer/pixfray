@@ -28,8 +28,8 @@ test("fromBase64: invalid base64 and data: prefixes throw the same atob error", 
 test("fromBase64: without Uint8Array.fromBase64 the atob fallback gives the same result and error", () => {
   const key = "fromBase64";
   const desc = Object.getOwnPropertyDescriptor(Uint8Array, key);
-  assert.ok(desc, "test expects a native fromBase64 to remove");
-  assert.ok(Reflect.deleteProperty(Uint8Array, key));
+  // Runtimes without native fromBase64 (Node 22.18) already run the fallback; only remove/restore when present.
+  if (desc) assert.ok(Reflect.deleteProperty(Uint8Array, key));
   try {
     assert.equal(typeof Reflect.get(Uint8Array, key), "undefined");
     assert.deepEqual(fromBase64(encoded), bytes);
@@ -39,7 +39,7 @@ test("fromBase64: without Uint8Array.fromBase64 the atob fallback gives the same
       (e: unknown) => e instanceof DOMException && e.name === "InvalidCharacterError",
     );
   } finally {
-    Object.defineProperty(Uint8Array, key, desc);
+    if (desc) Object.defineProperty(Uint8Array, key, desc);
   }
 });
 
