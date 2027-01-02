@@ -76,6 +76,7 @@ const { createArenaClient } = await import("../src/served/arena-client.ts");
 const spritesMod = await import("../src/served/overlay-sprites.ts");
 const bossProps = await import("../src/served/overlay-boss-props.ts");
 const bossPropsExtra = await import("../src/served/overlay-boss-props-extra.ts");
+const { MOVES } = await import("../src/served/overlay-boss-strike.ts");
 const { acceptBoss, clearBoss, bossShowing, bossDebug, drawBossBack, bossScale, bossPlaceX, BOSS_CAPS, step } = bossMod;
 stage.setArenaSettled(true);
 
@@ -436,6 +437,64 @@ test("late frames skip overdue one-shots instead of firing them late", () => {
   assert.equal(entrance.entranceDebug().chunks, 0, "overdue slam is skipped");
 });
 
+// A fight of 20 fighters' attacks in one round, with each fighter on stage.
+function bigRound(base: number, bossSounds: string) {
+  resetBossTest();
+  stage.arena.config.bossSounds = bossSounds as typeof stage.arena.config.bossSounds; // as: a style id from the test
+  const show = OPEN({ openedAt: base - 20_000, closesAt: base + 70_000, hp: 1000, maxHp: 1000 });
+  acceptBoss(show, base);
+  const hits = Array.from({ length: 20 }, (_, i) => ({ n: i + 1, userId: "r" + i, name: "R" + i, damage: 10 }));
+  const crowd = hits.map((h, i) => stage.spawn(h.name, { userId: h.userId, label: h.name, x: 60 + i * 80 }));
+  for (const p of crowd) if (p) stage.players.set(p.key, p); // this stub stage has room for one: put the others back
+  acceptBoss({ ...show, hp: 800, round: { n: 1, hits, struck: [], downMs: 0 } }, base + 10);
+}
+
+test("a round with more than 12 attackers lands each attack at its own time, and all of them swing", () => {
+  const base = 5_900_000;
+  bigRound(base, "classic");
+  assert.equal(bossDebug().throws, BOSS_CAPS.MAX_AIR_TOMATOES, "only 12 are drawn");
+  assert.equal(bossDebug().shownHp, 1000, "nothing lands before its swing");
+  const swung = new Set<string>();
+  let last = 1000;
+  for (let t = base + 10; t <= base + 2500; t += 20) {
+    step(t);
+    const shown = bossDebug().shownHp;
+    assert.ok(last - shown <= 20 && shown <= last, "one or two attacks land at a time, got " + (last - shown));
+    last = shown;
+    for (const p of stage.players.values()) if (p.anim?.kind === "attack") swung.add(p.userId ?? "");
+  }
+  assert.equal(last, 800);
+  assert.equal(swung.size, 20);
+});
+
+test("boss sounds off: the fight is silent, and classic is not", () => {
+  let starts = 0;
+  const param = { setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {}, value: 0 };
+  const node = () => ({ connect() {}, start: () => void starts++, stop() {}, frequency: param, gain: param, Q: param });
+  g.AudioContext = class {
+    currentTime = 0;
+    sampleRate = 8000;
+    destination = {};
+    createGain = node;
+    createOscillator = node;
+    createBufferSource = node;
+    createBiquadFilter = node;
+    createBuffer = (_: number, len: number) => ({ getChannelData: () => new Float32Array(len) });
+  };
+  const was = stage.switches.overlaySound;
+  stage.switches.overlaySound = true;
+  const heard = (style: string, base: number) => {
+    starts = 0;
+    bigRound(base, style);
+    for (let t = base + 10; t <= base + 2500; t += 20) step(t);
+    return starts;
+  };
+  assert.ok(heard("classic", 6_000_000) > 0);
+  assert.equal(heard("off", 6_100_000), 0);
+  stage.switches.overlaySound = was;
+  stage.arena.config.bossSounds = "classic";
+});
+
 test("early !hit queues tomatoes, delays the swing, caps at 12 and ends at server health", () => {
   resetBossTest();
   const base = 5_200_000;
@@ -687,6 +746,7 @@ test("particle caps hold and every list clears at the end; demo bosses match the
     ],
     "demo bosses match server/boss.ts BOSSES",
   );
+  for (const [id] of rules.DEMO_BOSSES) assert.ok(MOVES[id], `${id} has its own strike, not the grey default`);
   assert.equal(rules.demoBossFor(null), null);
   assert.equal(rules.demoBossFor(""), null);
   assert.deepEqual(rules.demoBossFor("golem"), { bossId: "golem", name: "Golem" });

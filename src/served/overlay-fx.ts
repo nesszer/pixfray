@@ -10,6 +10,8 @@ import {
   size,
   switches,
   width,
+  arena,
+  urlBossSounds,
 } from "./overlay-stage.ts";
 import type { Player, Span } from "./overlay-stage.ts";
 import { dot } from "./pixels.ts";
@@ -17,7 +19,7 @@ import { setFont, textWidth } from "./overlay-frame.ts";
 import { clampLabelX } from "./crown.ts";
 import { overlaps } from "./overlay-labels.ts";
 import type { Box } from "./overlay-labels.ts";
-import { BOSS_SOUNDS } from "./overlay-boss-sounds.ts";
+import { bossLayers, bossSoundStyle } from "./boss-sound-styles.ts";
 import type { BossSoundKind } from "./overlay-boss-sounds.ts";
 
 // A particle, a spark or a glow; x and y are relative to the owner's feet on the floor.
@@ -137,6 +139,10 @@ export function outlined(text: string, x: number, y: number, maxWidth?: number) 
 // files. Browsers and OBS allow this without a click. The Control room's embedded preview stays silent (mutedPreview)
 // so it never plays the blips a second time over what OBS is already playing.
 let audio: AudioContext | null = null;
+/** A duel sound played by the boss fight: silent when the boss's sounds are off. */
+export function playBossSound(kind: "hit" | "ko" | "miss" | "chime" | "coin") {
+  if (bossSoundStyle(urlBossSounds, arena.config.bossSounds) !== "off") playSound(kind);
+}
 export function playSound(
   kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coin" | "rumble" | "slam" | "roar" | BossSoundKind,
   step = 0,
@@ -155,8 +161,7 @@ export function playSound(
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
       return buffer;
     };
-    // as: BOSS_SOUNDS is keyed by BossSoundKind, and a missing key is undefined here
-    const layers = BOSS_SOUNDS[kind as BossSoundKind];
+    const layers = bossLayers(kind, bossSoundStyle(urlBossSounds, arena.config.bossSounds));
     if (layers) {
       const pitchMul = Math.pow(0.92, step);
       const volOf = (v: number) => Math.min(0.12, v * Math.pow(1.1, step));
