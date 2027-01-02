@@ -9,7 +9,7 @@ Everything a viewer or mod needs to know about a duel, from the challenge to the
 - On a channel with the PixFray chat bot, `!fight @<bot login>` fights the PixFray bot at once. There is no accept
   step. `!challenge` and `!duel` also work, and so does `!rematch` after a bot fight. See
   [Ranked and unrated duels](#ranked-and-unrated-duels).
-- `!fray` explains how to join and links to your fighter page.
+- `!fray` links to the channel's fighter page: an invitation to make a fighter, or a short link to yours if you have one.
 
 The channel starts at most 500 duels a UTC day. At the limit, `!fight`, a bot fight and `!rematch` start nothing and the bot says the duels are done for today (once per 10 minutes); a challenge already open can still be accepted, and `!rematch` accepts one the same way `!accept` does. A fight already in line ends quietly. The count resets at 00:00 UTC.
 

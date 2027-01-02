@@ -174,7 +174,11 @@ test("chat bot status: heard, sent and dropped replies, held-back replies and !f
 
 test("chat bot: !fray off / !fray on (broadcaster or mod) silences the whole bot; the admin page toggles it too", async () => {
   const r = await botRoom({}, "alice", "bob");
-  assert.match(await r.line("u1", "alice", "!fray off"), /^PixFray duels/, "a viewer gets the help line");
+  assert.match(
+    await r.line("u1", "alice", "!fray off"),
+    /join the fray|back to the fray/,
+    "a viewer gets the help line",
+  );
   assert.equal(r.state().config.botEnabled, true);
   assert.match(await r.line("u2", "modmia", "!fray off", { mod: true }), /^PixFray bot is off: .*!fray on\.$/);
   const s = r.state();
@@ -220,10 +224,14 @@ test("chat bot reminder: off at 0; on, it posts the !fray line as the bot each i
   assert.equal(tw.sent.length, 1);
   assert.deepEqual([tw.sent[0].broadcaster_id, tw.sent[0].sender_id], ["owner1", "u9"]);
   const reminder =
-    /^PixFray duels: !fight @name, they answer !accept\. Again\? !rematch\. Also: !daily !wallet !ranks !new !feedback\. Gear up at https:\/\/staging\.example\/\?channel=nesszerra$/;
+    /^The arena is open! Make your fighter and join the fray: https:\/\/staging\.example\/\?channel=nesszerra$/;
   assert.match(tw.sent[0].message, reminder);
   await r.postReminder("nesszerra", due + 30 * 60000 + 1000);
   assert.equal(tw.sent.length, 1, "not again until the next interval");
+  // Duels paused: the line doesn't say the arena is open.
+  r.edit((s) => (s.config.enabled = false));
+  await r.postReminder("nesszerra", due + 60 * 60000);
+  assert.equal(tw.sent[1].message, "Make your fighter and join the fray: https://staging.example/?channel=nesszerra");
   // Turned off, or the bot disconnected: nothing due.
   r.edit((s) => (s.config.reminderMin = 0));
   assert.equal(r.reminderDue(r.state()), 0);
@@ -489,15 +497,16 @@ test("chat bot, botCompact on: short !fight, !accept, result, !wallet, !daily, !
     /^@alice: \$\d+(, \$\d+ style)?, \d+ points?, \d+-stream streak$/,
   );
   assert.equal(await r.line("u1", "alice", "!daily"), "@alice checked in! +1 point");
-  const fray = "Type !fight @name to duel, !accept to answer. More: https://staging.example/?channel=nesszerra";
-  assert.equal(await r.line("u1", "alice", "!fray"), fray);
+  const site = "https://staging.example/?channel=nesszerra";
+  assert.equal(await r.line("u1", "alice", "!fray"), `@alice, your fighter: ${site}`);
+  assert.equal(await r.line("u7", "newbie", "!fray"), `@newbie, join the fray: ${site}`);
   r.edit((s) => (s.config.reminderMin = 30));
   const due = r.reminderDue(r.state());
   const sent = tw.sent.length;
   await r.postReminder("nesszerra", due);
   assert.deepEqual(
     tw.sent.slice(sent).map((m) => m.message),
-    [fray],
+    [`Join the fray: ${site}`],
   );
 });
 
@@ -589,7 +598,7 @@ test("debug bot: a challenge aimed at the bot is fought back, !fray spar challen
     [["completed", "bot"]],
     "one unrated bot fight",
   );
-  assert.match(await plain.line("u1", "alice", "!fray spar"), /gear up/i, "spar is just the help reply");
+  assert.match(await plain.line("u1", "alice", "!fray spar"), /back to the fray/, "spar is just the help reply");
 });
 
 test("chat bot: !fight on the bot is an instant unrated quick duel, logged as quick_duel, and writes no profile for the bot", async () => {

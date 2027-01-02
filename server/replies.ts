@@ -80,20 +80,31 @@ type ChatTextOptions = {
   compact?: boolean | undefined;
 };
 
-// !fray: how to join, naming the bot's command words; loot names !loot (the channels that run loot drops).
+// !fray: an invitation to this page, by whether the asker has a fighter. People repeat it, so it stays short.
+// The link goes last: Twitch takes punctuation right after a link into it, and the page then can't tell the channel.
 export function chatHelpText({
+  who = "",
+  hasFighter = false,
   origin = "",
   channel = "",
-  loot = false,
   compact = false,
-}: ChatTextOptions & { loot?: boolean } = {}): string {
-  const n = chatName;
-  const link = siteLink(origin, channel);
-  if (compact)
-    return `Type ${n("challenge")} @name to duel, ${n("accept")} to answer. More: ${link || "the PixFray site"}`;
-  const more = `${n("checkin")} ${n("wallet")} ${n("top")} ${n("changelog")} !feedback${loot ? ", and !loot when a drop appears" : ""}`;
-  // The link goes last: Twitch takes punctuation right after a link into it, and the page then can't tell the channel.
-  return `PixFray duels: ${n("challenge")} @name, they answer ${n("accept")}. Again? ${n("rematch")}. Also: ${more}. Gear up ${link ? "at " + link : "on the PixFray site"}`;
+}: ChatTextOptions & { hasFighter?: boolean } = {}): string {
+  const me = short(who) || "you",
+    link = siteLink(origin, channel) || "the PixFray site";
+  if (hasFighter) return `@${me}, ${compact ? "your fighter" : "back to the fray! Your fighter and gear"}: ${link}`;
+  return `@${me}, ${compact ? "" : "the arena's missing you! Make your fighter and "}join the fray: ${link}`;
+}
+
+// The timed reminder (config.reminderMin): the !fray invitation to the whole chat. open: duels are on (config.enabled).
+export function chatReminderText({
+  origin = "",
+  channel = "",
+  compact = false,
+  open = true,
+}: ChatTextOptions & { open?: boolean } = {}): string {
+  const link = siteLink(origin, channel) || "the PixFray site";
+  if (compact) return `Join the fray: ${link}`;
+  return `${open ? "The arena is open! " : ""}Make your fighter and join the fray: ${link}`;
 }
 
 // !new: the newest release and a link to every change. The link goes last, as in !fray.

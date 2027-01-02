@@ -67,7 +67,7 @@ function countWrites(r: TestRoom): () => number {
 const lines = (tw: ReturnType<typeof fakeTwitch>) => tw.sent.map((m: Loose) => String(m.message ?? ""));
 const countLines = (tw: ReturnType<typeof fakeTwitch>, re: RegExp) => lines(tw).filter((l) => re.test(l)).length;
 const LOOT_LINE = /^A loot drop appeared!/;
-const DUEL_LINE = /^PixFray duels:/;
+const DUEL_LINE = /join the fray: /;
 
 // A bot room that has learned its bot account: without a first command bot_reminder has no row and nothing is posted.
 async function timerRoom(tw: ReturnType<typeof fakeTwitch>, login: string): Promise<BotRoom> {
