@@ -32,6 +32,7 @@ export type Env = {
   FEEDBACK_DISCORD_WEBHOOK?: string; // Worker secret: the owner's Discord webhook for !feedback; unset, the sentry one gets it
   SENTRY_CONFIG?: string; // Worker secret, JSON: sentry mode's channels and rule limits (server/sentry.ts)
   LOOT_CHANNELS?: string; // JSON: the channels that run loot drops (server/loot.ts)
+  BOSS_CHANNELS?: string; // JSON: the channels that run chat bosses (server/boss.ts)
   MINI_LOCAL_TEST?: string; // cf dev under scripts/test-all.ts only
   CHANNEL_NAME?: string;
   GITHUB_TOKEN?: string;

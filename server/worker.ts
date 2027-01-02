@@ -71,7 +71,7 @@ import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
 import { ownAdmin } from "./own-admin.ts";
 import { isPublicRead, requestReads } from "./request-auth.ts";
-import { lootRuns } from "./loot.ts";
+import { chatGames } from "./boss.ts";
 import { FIGHTER_INDEX_MAX, FIGHTER_INDEX_MS, fighterIndex, fightersElsewhere } from "./profile-elsewhere.ts";
 import { forgetOthers } from "./profile-elsewhere.ts";
 import {
@@ -891,7 +891,7 @@ async function adminView({ request, env, channel, state, user, dev }: RouteArgs,
     access: roles,
     checkinTestAllowed: channel === site.defaultChannel,
     chatBot: env.CHAT_BOT === "1" ? { login: bot?.login || "", debug: env.BOT_DEBUG === "1" } : null,
-    lootOn: lootRuns(env, channel),
+    ...chatGames(env, channel),
     modsReady,
     modsLapsed,
     ...(roles.broadcaster || roles.owner ? { overlayKey: await overlayKeyFor(env, channel) } : {}),

@@ -2,6 +2,7 @@
 // the room's command limits (chat-budget.ts), so both always agree on what counts as a command.
 import { BOT_ACTIONS, BOT_WORDS, FEEDBACK_WORDS } from "./replies.ts";
 import { lootRuns } from "./loot.ts";
+import { bossRuns } from "./boss.ts";
 import type { BotAction } from "./replies.ts";
 import type { ChannelRoom } from "./channel.ts";
 
@@ -50,6 +51,24 @@ export function matchBotWord(room: ChannelRoom, channel: string, text: unknown) 
   const lootOn = free && lootRuns(room.env, channel),
     lootWord = lootOn && (first === "!loot" || LOOT_TYPOS.has(first)),
     dropWord = lootOn && first === "!drop";
-  if (free && !pairReset && !charac && !feedbackWord && !lootWord && !dropWord && !retired) return null;
-  return { words, first, action, custom, retired, pairReset, charac, feedbackWord, lootWord, dropWord };
+  // !boss and !hit, in the channels that run chat bosses (server/boss.ts) only.
+  const bossOn = free && bossRuns(room.env, channel),
+    bossWord = bossOn && first === "!boss",
+    hitWord = bossOn && first === "!hit";
+  if (free && !pairReset && !charac && !feedbackWord && !lootWord && !dropWord && !bossWord && !hitWord && !retired)
+    return null;
+  return {
+    words,
+    first,
+    action,
+    custom,
+    retired,
+    pairReset,
+    charac,
+    feedbackWord,
+    lootWord,
+    dropWord,
+    bossWord,
+    hitWord,
+  };
 }

@@ -61,9 +61,11 @@ import { json, refuse } from "./http.ts";
 import { restrictedConfigKeys } from "./config-roles.ts";
 import { overlayProgress, replayWelcome } from "./setup-steps.ts";
 import type { JsonObject, Look, ProfileRow, SavedProfile } from "./room-shared.ts";
-import { botCommands, editBotCommands, noteBotSent } from "./room-bot.ts";
+import { noteBotSent } from "./room-bot.ts";
+import { botCommands, editBotCommands } from "./room-commands.ts";
 import { count } from "./tracker.ts";
 import { ingestChat, runLocalChat } from "./local-chat.ts";
+import { cancelBoss } from "./room-boss.ts";
 import {
   builds,
   buildSlots,
@@ -343,6 +345,12 @@ const ROUTES: { [route: string]: Handler } = {
     };
     const result = room.advance(channel, event, Date.now());
     if (!result.result.ok) return answer(result.result, { unauthorized: 403, config_version_conflict: 409 });
+    if (
+      (event.action === "config" && result.state.config.botEnabled === false) ||
+      event.action === "resetAllRanks" ||
+      event.action === "resetAll"
+    )
+      cancelBoss(room, channel);
     room.broadcast(result.state);
     await room.scheduleAlarm(result.state);
     return json({ ...result.result, revision: result.state.revision });
@@ -461,6 +469,7 @@ const ROUTES: { [route: string]: Handler } = {
     const before = room.readState(channel).chat,
       now = Date.now();
     const result = room.advance(channel, event, now);
+    if (body.action === "disconnected") cancelBoss(room, channel);
     // To a real subscription after fake chat ran (dev_chat.used, test site only): the bot never announces a duel that
     // ended by now (dueResults reads skip_through), even one whose reveal is still ahead, while a real duel settled
     // after the connect is announced as usual. The reducer cancelled fake chat's open duels. Without fake chat (always
@@ -595,7 +604,7 @@ const ADMIN_ACTIONS: { [action: string]: (room: ChannelRoom, ask: AdminAsk) => R
   setCounter: editCommands,
 };
 function editCommands(room: ChannelRoom, { channel, action, payload, actorId, actorName }: AdminAsk): Response {
-  const out = editBotCommands(room, channel, action, payload, actorName || actorId);
+  const out = editBotCommands(room, channel, action, payload, actorName || actorId, Date.now());
   return out.ok ? json({ ...out, botCommands: botCommands(room) }) : answer(out);
 }
 // Admin actions whose payload is rewritten before the reducer sees it; a Response ends the request there.
