@@ -28,8 +28,18 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(s);
 }
 /** Base64 as bytes; throws (from atob) on text that is not base64. */
-export const fromBase64 = (text: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
+  // `Uint8Array.fromBase64` is newer than the worker tsconfig lib; cast so old runtimes fall back to atob.
+  const native = (Uint8Array as unknown as { fromBase64?: (value: string) => Uint8Array<ArrayBuffer> }).fromBase64;
+  if (typeof native === "function") {
+    try {
+      return native(text);
+    } catch {
+      // Fall through so atob gives the old result/error for whitespace, data: prefixes and invalid text.
+    }
+  }
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}
 export const b64url = (bytes: Uint8Array): string =>
   toBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 export const unb64url = (text: string): Uint8Array => fromBase64(text.replace(/-/g, "+").replace(/_/g, "/"));
