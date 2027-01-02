@@ -63,7 +63,7 @@ const get = (url: string, env: Env = pageEnv()) => worker.fetch(new Request(url)
 function builtInCount(): number {
   const sprites: unknown = JSON.parse(read("public/assets/characters.json"));
   assert.ok(Array.isArray(sprites), "public/assets/characters.json is a list");
-  return sprites.length;
+  return sprites.filter((s) => !s.boss).length; // boss-only characters can't be picked
 }
 
 // every declaration block for one selector in a stylesheet, joined
@@ -271,7 +271,7 @@ test("the comparison table: eight rows that match the current code and docs", ()
     [...(row[0] ?? "").matchAll(/<(?:th|td)[^>]*>([\s\S]*?)<\/(?:th|td)>/g)].map((c) => plain(c[1] ?? "")),
   );
   const n = builtInCount();
-  assert.equal(n, 194, "the built-in fighter count in characters.json");
+  assert.equal(n, 310, "the fighters a viewer can pick in characters.json");
   assert.deepEqual(rows, expectedRows(n));
 });
 

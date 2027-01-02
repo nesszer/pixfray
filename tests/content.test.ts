@@ -32,7 +32,7 @@ const rect = (f: Frame | undefined) =>
 
 test("the roster has the 15 launch characters plus every later import, with unique ids", () => {
   assert.ok(Array.isArray(catalog));
-  assert.ok(catalog.length >= 15 && catalog.length <= 200, "got " + catalog.length);
+  assert.ok(catalog.length >= 15 && catalog.length <= 400, "got " + catalog.length);
   const labels = catalog.map((c) => c.label.toLowerCase());
   assert.equal(new Set(labels).size, labels.length, "labels are unique");
   const ids = catalog.map((c) => c.id);
@@ -113,6 +113,8 @@ test("combat-ready characters exist and every character is licensed in ASSET_LIC
     "ITCH_SPRITECANVAS_LICENSE.txt",
     "ITCH_WILLYEE_LICENSE.txt",
     "KENNEY_JUMPER_LICENSE.txt",
+    "KENNEY_EXTENDED_ENEMIES_LICENSE.txt",
+    "KENNEY_SCRIBBLE_LICENSE.txt",
   ]) {
     const text = read("public/assets/" + notice).toString("utf8");
     assert.match(text, /CC0/, notice + " states CC0");

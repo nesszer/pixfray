@@ -103,6 +103,9 @@ d46811ae40dea67cdae4715b04cfb0d2a162543d32c90c26588508e9b501a963  itch-elesrech-
 4b10e4c95da7c045a416b9d821071669d4eb9d27c60c63aa564bb12d0f41bb0c  LootStrike_Assets.zip
 136d5aa9fd6eea4b754aac0d97314664a40fc9355b236b44a74924c5dc958093  Sengoku_Pixel_Pack.zip
 76b73304cb3f961fc071b5cb4e15d9da9ab247c1e68bb98dd97211f5b50b2d8f  Xianxia_Pixel_Pack_v2.1.zip
+232c5644858287181ff5b20107b1969064a2833dd4ab51a6a4c5997889d2720d  kenney_platformer-art-deluxe.zip
+0f53103b4fabedbaa9ed2a4fcda3a906d5ad555f246e4387bcbb84582c202fba  kenney_platformer-art-extended-enemies.zip
+ca8d9ba8c8a646e3d83b8fa595630f48022e98a328e22d1762a36ffd142df35d  kenney_scribble-platformer.zip
 `
     .trim()
     .split("\n")
@@ -135,11 +138,12 @@ const itch = (page: string, file: string, extra: Partial<Pack> = {}): Pack => ({
 });
 // A Kenney pack: its page under /assets/<slug>, the archive under that page's media folder `dir` (file name
 // kenney_<slug><version>.zip), and its License.txt copied to KENNEY_<name>_LICENSE.txt.
-const kenney = (slug: string, dir: string, name: string, version = ""): Pack => ({
+const kenney = (slug: string, dir: string, name: string, version = "", extra: Partial<Pack> = {}): Pack => ({
   source: "https://kenney.nl/assets/" + slug,
   file: `kenney_${slug}${version}.zip`,
   url: `https://kenney.nl/media/pages/assets/${slug}/${dir}/kenney_${slug}${version}.zip`,
   license: { entry: "License.txt", out: `KENNEY_${name}_LICENSE.txt` },
+  ...extra,
 });
 // LootStrike Assets by willyee (itch.io, CC0; the page discloses AI generation). One archive holds every sprite.
 // The licence is the archive's own LICENSE.txt, copied byte-for-byte.
@@ -157,6 +161,20 @@ const PACK_TABLE = {
   "kenney-pixel-platformer": kenney("pixel-platformer", "33bb4921eb-1696667883", "PIXEL_PLATFORMER"),
   "kenney-abstract-platformer": kenney("abstract-platformer", "a8f4badcb5-1677579172", "ABSTRACT_PLATFORMER"),
   "kenney-jumper": kenney("jumper-pack", "4654b2d2e5-1677666699", "JUMPER"),
+  // Platformer Art Complete Pack (CC0); its license notice already ships as KENNEY_PLATFORMER_ART_LICENSE.txt.
+  "kenney-platformer-art-deluxe": {
+    source: "https://kenney.nl/assets/platformer-art-deluxe",
+    file: "kenney_platformer-art-deluxe.zip",
+    url: "https://kenney.nl/media/pages/assets/platformer-art-deluxe/cb30f83169-1677696393/kenney_platformer-art-deluxe.zip",
+  },
+  "kenney-platformer-art-extended-enemies": kenney(
+    "platformer-art-extended-enemies",
+    "38f1885b37-1677696504",
+    "EXTENDED_ENEMIES",
+    "",
+    { license: { entry: "license.txt", out: "KENNEY_EXTENDED_ENEMIES_LICENSE.txt" } },
+  ),
+  "kenney-scribble-platformer": kenney("scribble-platformer", "d2a7aaf79a-1674932936", "SCRIBBLE"),
   // OpenGameArt packs by pzUH. The archives carry no license file; the CC0 statement is on each OpenGameArt page and is
   // recorded in public/assets/OGA_PZUH_LICENSE.txt (written by hand, not generated here).
   "oga-knight": oga("the-knight-free-sprite", "FreeKnight.zip"),
@@ -328,6 +346,22 @@ const PACK_TABLE = {
   "itch-willyee-ancient-treant": willyee(94, 110),
   "itch-willyee-frost-dragon": willyee(274, 192),
   "itch-willyee-plague-broodmother": willyee(298, 212),
+  "itch-willyee-bat": willyee(44, 54),
+  "itch-willyee-rat": willyee(64, 62),
+  "itch-willyee-scorpion": willyee(58, 74),
+  "itch-willyee-skel-archer": willyee(88, 96),
+  "itch-willyee-slime": willyee(76, 80),
+  "itch-willyee-spider": willyee(58, 72),
+  "itch-willyee-spore": willyee(76, 82),
+  "itch-willyee-wraith": willyee(70, 80),
+  "itch-willyee-zombie": willyee(80, 84),
+  "itch-willyee-goblin": willyee(68, 76),
+  "itch-willyee-lava-colossus": willyee(276, 238),
+  "itch-willyee-seraph": willyee(266, 226),
+  "itch-willyee-skeleton-lord": willyee(184, 220),
+  "itch-willyee-stone-golem": willyee(220, 212),
+  "itch-willyee-thunder-titan": willyee(246, 240),
+  "itch-willyee-void-devourer": willyee(316, 270),
   // Sengoku Pixel Pack and Xianxia Pixel Pack by willyee (itch.io, CC0; AI-generated, disclosed on both pages). One PNG per frame.
   "itch-willyee-sengoku": itch("https://willyee.itch.io/sengoku-pixel-pack", "Sengoku_Pixel_Pack.zip", {
     license: { entry: "Sengoku_Pixel_Pack/LICENSE.txt", out: "ITCH_WILLYEE_LICENSE.txt" },
@@ -366,6 +400,8 @@ type Character = Frames & {
   slice?: SliceOptions & { key?: "top-left" };
   // Mirror every frame left to right before it is cropped and placed, for a figure drawn facing left.
   flip?: boolean;
+  // Only a chat boss fight shows it (server/boss.ts); viewers can't pick it.
+  boss?: true;
 };
 
 // scale: {height: px} fits the walk/idle height to px (area-average downscale), {smooth: n} integer bilinear upscale,
@@ -411,6 +447,40 @@ const blob = (colour: string, id: string, label: string): Character => {
     ko: [`${d}hit.png`, `${d}dead.png`],
   });
 };
+
+// Platformer Art Complete Pack alien (Yellow; the Beige, Blue, Green and Pink ones are launch entries in characters.json).
+const alien = (colour: string, id: string, label: string): Character => {
+  const d = `Extra animations and enemies/Alien sprites/alien${colour}_`;
+  return char("kenney-platformer-art-deluxe", 8, {}, id, label, {
+    walk: [`${d}walk1.png`, `${d}walk2.png`],
+    idle: [`${d}stand.png`],
+    jump: [`${d}jump.png`],
+    cheer: [`${d}stand.png`, `${d}jump.png`],
+    ko: [`${d}hurt.png`],
+  });
+};
+// Scribble Platformer: one 64 x 64 picture, used for walk and idle.
+const scribble = (shape: string, colour: string, id: string, label: string): Character =>
+  char("kenney-scribble-platformer", 6, {}, id, label, {
+    walk: [`PNG/Default/character_${shape}${colour}.png`],
+    idle: [`PNG/Default/character_${shape}${colour}.png`],
+    jump: [],
+    cheer: [],
+  });
+// Platformer Art Extended Enemies: one PNG per pose in Enemy sprites/.
+const kenneyEnemy = (
+  id: string,
+  label: string,
+  o: { walk: string[]; idle: string[]; attack?: string[]; ko?: string[] },
+): Character =>
+  char("kenney-platformer-art-extended-enemies", 6, {}, id, label, {
+    walk: o.walk.map((f) => `Enemy sprites/${f}.png`),
+    idle: o.idle.map((f) => `Enemy sprites/${f}.png`),
+    jump: [],
+    cheer: [],
+    ...(o.attack ? { attack: o.attack.map((f) => `Enemy sprites/${f}.png`) } : {}),
+    ...(o.ko ? { ko: o.ko.map((f) => `Enemy sprites/${f}.png`) } : {}),
+  });
 // pzUH characters are big (400-900 px) side views: scaled down to ~104 px tall. 10 fps over 10 frames = one stride per second.
 // Columns after the label: the frame names, walk [name, frames], Idle frames, the Jump frame, then cheer's distance either
 // side of the jump frame (`spread`, default 2) and the optional attack and ko [name, frames].
@@ -652,24 +722,30 @@ const wyHero = (pack: WyPack, id: string, label: string, name: string): Characte
     attack: wyFrames(pack, name, "attack", 4),
     ko: wyFrames(pack, name, "death", 4),
   });
+// Every monster and boss in these packs is drawn facing left; the heroes face right.
 const wyMob = (pack: WyPack, id: string, label: string, name: string): Character =>
-  char(pack, 6, { height: 104 }, id, label, {
-    walk: wyFrames(pack, name, "move", 3),
-    idle: wyFrames(pack, name, "idle", 3),
-    jump: [],
-    cheer: [],
-    attack: wyFrames(pack, name, "attack", 3),
-    ko: wyFrames(pack, name, "death", 4),
-  });
+  faceRight(
+    char(pack, 6, { height: 104 }, id, label, {
+      walk: wyFrames(pack, name, "move", 3),
+      idle: wyFrames(pack, name, "idle", 3),
+      jump: [],
+      cheer: [],
+      attack: wyFrames(pack, name, "attack", 3),
+      ko: wyFrames(pack, name, "death", 4),
+    }),
+  );
 const wyBoss = (pack: WyPack, id: string, label: string, name: string): Character =>
-  char(pack, 6, { height: 104 }, id, label, {
-    walk: wyFrames(pack, name, "move", 2),
-    idle: wyFrames(pack, name, "idle", 2),
-    jump: [],
-    cheer: [],
-    attack: wyFrames(pack, name, "attack_a", 3),
-    ko: wyFrames(pack, name, "death", 4),
-  });
+  faceRight(
+    char(pack, 6, { height: 104 }, id, label, {
+      walk: wyFrames(pack, name, "move", 2),
+      idle: wyFrames(pack, name, "idle", 2),
+      jump: [],
+      cheer: [],
+      attack: wyFrames(pack, name, "attack_a", 3),
+      ko: wyFrames(pack, name, "death", 4),
+    }),
+  );
+const bossOnly = (c: Character): Character => ({ ...c, boss: true });
 const CHARACTERS: Character[] = [
   pz("oga-knight", "knight", "Knight", p("png/"), ["Walk", range(1, 10)], range(1, 10), 5, {
     attack: ["Attack", [1, 3, 5, 7, 9]],
@@ -1264,18 +1340,18 @@ const CHARACTERS: Character[] = [
   wyHero("itch-willyee-sengoku", "blue-samurai", "Blue Samurai", "jp_hero_samurai_v_blue"),
   wyMob("itch-willyee-sengoku", "spear-ashigaru", "Spear Ashigaru", "jp_mob_ashigaru"),
   wyMob("itch-willyee-sengoku", "warrior-monk", "Warrior Monk", "jp_mob_warrior_monk"),
-  faceRight(wyMob("itch-willyee-sengoku", "kappa", "Kappa", "jp_mob_kappa")),
-  faceRight(wyMob("itch-willyee-sengoku", "crow-tengu", "Crow Tengu", "jp_mob_tengu")),
-  faceRight(wyMob("itch-willyee-sengoku", "lantern-ghost", "Lantern Ghost", "jp_mob_chochin")),
-  faceRight(wyMob("itch-willyee-sengoku", "fox-spirit", "Fox Spirit", "jp_mob_kitsune")),
-  faceRight(wyMob("itch-willyee-sengoku", "yuki-onna", "Yuki-onna", "jp_mob_yukionna")),
-  faceRight(wyMob("itch-willyee-sengoku", "umibozu", "Umibozu", "jp_mob_umibozu")),
-  faceRight(wyMob("itch-willyee-sengoku", "spider-yokai", "Spider Yokai", "jp_mob_jorogumo")),
-  faceRight(wyBoss("itch-willyee-sengoku", "great-tengu", "Great Tengu", "jp_boss_daitengu")),
-  faceRight(wyBoss("itch-willyee-sengoku", "shuten-oni", "Shuten Oni", "jp_boss_shutendoji")),
-  faceRight(wyBoss("itch-willyee-sengoku", "eight-head-serpent", "Eight Head Serpent", "jp_boss_orochi")),
-  faceRight(wyBoss("itch-willyee-sengoku", "nine-tail-fox", "Nine Tail Fox", "jp_boss_tamamo")),
-  faceRight(wyBoss("itch-willyee-sengoku", "serpent-maiden", "Serpent Maiden", "jp_boss_kiyohime")),
+  wyMob("itch-willyee-sengoku", "kappa", "Kappa", "jp_mob_kappa"),
+  wyMob("itch-willyee-sengoku", "crow-tengu", "Crow Tengu", "jp_mob_tengu"),
+  wyMob("itch-willyee-sengoku", "lantern-ghost", "Lantern Ghost", "jp_mob_chochin"),
+  wyMob("itch-willyee-sengoku", "fox-spirit", "Fox Spirit", "jp_mob_kitsune"),
+  wyMob("itch-willyee-sengoku", "yuki-onna", "Yuki-onna", "jp_mob_yukionna"),
+  wyMob("itch-willyee-sengoku", "umibozu", "Umibozu", "jp_mob_umibozu"),
+  wyMob("itch-willyee-sengoku", "spider-yokai", "Spider Yokai", "jp_mob_jorogumo"),
+  wyBoss("itch-willyee-sengoku", "great-tengu", "Great Tengu", "jp_boss_daitengu"),
+  wyBoss("itch-willyee-sengoku", "shuten-oni", "Shuten Oni", "jp_boss_shutendoji"),
+  wyBoss("itch-willyee-sengoku", "eight-head-serpent", "Eight Head Serpent", "jp_boss_orochi"),
+  wyBoss("itch-willyee-sengoku", "nine-tail-fox", "Nine Tail Fox", "jp_boss_tamamo"),
+  wyBoss("itch-willyee-sengoku", "serpent-maiden", "Serpent Maiden", "jp_boss_kiyohime"),
   wyHero("itch-willyee-xianxia", "robed-archer", "Robed Archer", "xf_hero_archer"),
   wyHero("itch-willyee-xianxia", "fan-scholar", "Fan Scholar", "xf_hero_fanscholar"),
   wyHero("itch-willyee-xianxia", "red-swordswoman", "Red Swordswoman", "xf_hero_heroine"),
@@ -1284,12 +1360,326 @@ const CHARACTERS: Character[] = [
   wyHero("itch-willyee-xianxia", "spear-guard", "Spear Guard", "xf_hero_spearman"),
   wyHero("itch-willyee-xianxia", "twin-blade", "Twin Blade", "xf_hero_twinblade"),
   wyMob("itch-willyee-xianxia", "fox-demon", "Fox Demon", "xf_mob_foxdemon"),
-  faceRight(wyMob("itch-willyee-xianxia", "hopping-corpse", "Hopping Corpse", "xf_mob_jiangshi")),
+  wyMob("itch-willyee-xianxia", "hopping-corpse", "Hopping Corpse", "xf_mob_jiangshi"),
   wyMob("itch-willyee-xianxia", "shadow-wolf", "Shadow Wolf", "xf_mob_wolf"),
   wyMob("itch-willyee-xianxia", "pale-ghost", "Pale Ghost", "xf_mob_ghost"),
   wyMob("itch-willyee-xianxia", "thunder-bird", "Thunder Bird", "xf_mob_thunderbird"),
   wyMob("itch-willyee-xianxia", "river-snake", "River Snake", "xf_mob_snake"),
   wyMob("itch-willyee-xianxia", "toad-spirit", "Toad Spirit", "xf_mob_toad"),
+  // v16: Kenney reserve, LootStrike leftovers, Sengoku yokai/soldiers/variants, Xianxia originals/variants.
+  alien("Yellow", "yellow-alien", "Yellow Alien"),
+  blob("Grey", "blob-grey", "Grey Blob"),
+  scribble("hand", "Green", "hand-green", "Green Hand"),
+  scribble("hand", "Purple", "hand-purple", "Purple Hand"),
+  scribble("hand", "Red", "hand-red", "Red Hand"),
+  scribble("hand", "Yellow", "hand-yellow", "Yellow Hand"),
+  scribble("round", "Green", "round-green", "Green Round"),
+  scribble("round", "Purple", "round-purple", "Purple Round"),
+  scribble("round", "Red", "round-red", "Red Round"),
+  scribble("round", "Yellow", "round-yellow", "Yellow Round"),
+  scribble("square", "Green", "square-green", "Green Square"),
+  scribble("square", "Purple", "square-purple", "Purple Square"),
+  scribble("square", "Red", "square-red", "Red Square"),
+  scribble("square", "Yellow", "square-yellow", "Yellow Square"),
+  kenneyEnemy("bat", "Bat", { walk: ["bat", "bat_fly"], idle: ["bat_hang"], ko: ["bat_hit", "bat_dead"] }),
+  kenneyEnemy("bee", "Bee", { walk: ["bee", "bee_fly"], idle: ["bee"], ko: ["bee_hit", "bee_dead"] }),
+  kenneyEnemy("fly", "Fly", { walk: ["fly", "fly_fly"], idle: ["fly"], ko: ["fly_hit", "fly_dead"] }),
+  kenneyEnemy("ghost", "Ghost", {
+    walk: ["ghost", "ghost_normal"],
+    idle: ["ghost_normal"],
+    ko: ["ghost_hit", "ghost_dead"],
+  }),
+  kenneyEnemy("spider", "Spider", {
+    walk: ["spider_walk1", "spider_walk2"],
+    idle: ["spider"],
+    ko: ["spider_hit", "spider_dead"],
+  }),
+  kenneyEnemy("worm", "Worm", { walk: ["worm", "worm_walk"], idle: ["worm"], ko: ["worm_hit", "worm_dead"] }),
+  kenneyEnemy("slime-green", "Green Slime", {
+    walk: ["slimeGreen", "slimeGreen_walk"],
+    idle: ["slimeGreen"],
+    ko: ["slimeGreen_hit", "slimeGreen_squashed", "slimeGreen_dead"],
+  }),
+  kenneyEnemy("slime-blue", "Blue Slime", {
+    walk: ["slimeBlue", "slimeBlue_blue"],
+    idle: ["slimeBlue"],
+    ko: ["slimeBlue_hit", "slimeBlue_squashed", "slimeBlue_dead"],
+  }),
+  kenneyEnemy("snake", "Snake", { walk: ["snake", "snake_walk"], idle: ["snake"], ko: ["snake_hit", "snake_dead"] }),
+  kenneyEnemy("slime-block", "Slime Block", {
+    walk: ["slimeBlock"],
+    idle: ["slimeBlock"],
+    ko: ["slimeBlock_hit", "slimeBlock_dead"],
+  }),
+  kenneyEnemy("grass-block", "Grass Block", {
+    walk: ["grassBlock", "grassBlock_jump"],
+    idle: ["grassBlock"],
+    ko: ["grassBlock_hit", "grassBlock_dead"],
+  }),
+  kenneyEnemy("barnacle", "Barnacle", {
+    walk: ["barnacle", "barnacle_bite"],
+    idle: ["barnacle"],
+    attack: ["barnacle_bite"],
+    ko: ["barnacle_hit", "barnacle_dead"],
+  }),
+  wzHuman("ivory-cleric", "Ivory Cleric", "char_05", { walk: 5, idle: 5, attack: 3, death: 7 }),
+  wzHuman("night-stalker", "Night Stalker", "char_06", { walk: 5, idle: 5, attack: 3, death: 7 }),
+  wzHuman("white-acolyte", "White Acolyte", "char_08", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("shadow-blade", "Shadow Blade", "char_09", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("silver-shield-knight", "Silver Shield Knight", "char_12", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("gold-acolyte", "Gold Acolyte", "char_14", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("moss-ranger", "Moss Ranger", "char_15", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("dark-rogue", "Dark Rogue", "char_16", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("amber-monk", "Amber Monk", "char_17", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("jade-archer", "Jade Archer", "char_19", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("amethyst-mage", "Amethyst Mage", "char_20", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("crimson-shade", "Crimson Shade", "char_22", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("violet-wizard", "Violet Wizard", "char_25", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("azure-knight", "Azure Knight", "char_26", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("royal-mage", "Royal Mage", "char_27", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("cedar-archer", "Cedar Archer", "char_29", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("emerald-ranger", "Emerald Ranger", "char_30", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("plum-cleric", "Plum Cleric", "char_32", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("sun-paladin", "Sun Paladin", "char_33", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("lime-healer", "Lime Healer", "char_35", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("venom-rogue", "Venom Rogue", "char_36", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("bone-archer", "Bone Archer", "char_39", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("cobalt-knight", "Cobalt Knight", "char_40", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("scarlet-knight", "Scarlet Knight", "char_41", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("teal-mage", "Teal Mage", "char_42", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("dusk-mage", "Dusk Mage", "char_44", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("violet-assassin", "Violet Assassin", "char_45", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("indigo-mage", "Indigo Mage", "char_46", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("blood-warrior", "Blood Warrior", "char_48", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("cyan-cleric", "Cyan Cleric", "char_49", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("ivory-knight", "Ivory Knight", "char_50", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("bronze-archer", "Bronze Archer", "char_51", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("gloom-rogue", "Gloom Rogue", "char_53", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzBeast(
+    "itch-willyee-bat",
+    "cave-bat",
+    "Cave Bat",
+    "enemies/bat",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 10 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-rat",
+    "giant-rat",
+    "Giant Rat",
+    "enemies/rat",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 10 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-scorpion",
+    "scorpion",
+    "Scorpion",
+    "enemies/scorpion",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 5 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-skel-archer",
+    "skeleton-archer",
+    "Skeleton Archer",
+    "enemies/skel_archer",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 10 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-slime",
+    "ooze",
+    "Ooze",
+    "enemies/slime",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 5 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-spider",
+    "cave-spider",
+    "Cave Spider",
+    "enemies/spider",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 10 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-spore",
+    "spore",
+    "Spore",
+    "enemies/spore",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 10 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-wraith",
+    "wraith",
+    "Wraith",
+    "enemies/wraith",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 5 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-zombie",
+    "rotting-zombie",
+    "Rotting Zombie",
+    "enemies/zombie",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 5 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-goblin",
+    "goblin-brawler",
+    "Goblin Brawler",
+    "enemies/goblin",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 5 },
+    "attack",
+    "death",
+  ),
+  bossOnly(
+    wzBeast(
+      "itch-willyee-lava-colossus",
+      "lava-colossus",
+      "Lava Colossus",
+      "bosses/lava_colossus",
+      { height: 104 },
+      { walk: 6, idle: 6, attack: 6, ko: 4 },
+      "cleave",
+      "death",
+    ),
+  ),
+  bossOnly(
+    wzBeast(
+      "itch-willyee-seraph",
+      "seraph",
+      "Seraph",
+      "bosses/seraph",
+      { height: 104 },
+      { walk: 6, idle: 6, attack: 6, ko: 4 },
+      "cleave",
+      "death",
+    ),
+  ),
+  bossOnly(
+    wzBeast(
+      "itch-willyee-skeleton-lord",
+      "skeleton-lord",
+      "Skeleton Lord",
+      "bosses/skeleton_lord",
+      { height: 104 },
+      { walk: 10, idle: 10, attack: 10, ko: 10 },
+      "cleave",
+      "death",
+    ),
+  ),
+  bossOnly(
+    wzBeast(
+      "itch-willyee-stone-golem",
+      "stone-golem",
+      "Stone Golem",
+      "bosses/stone_golem",
+      { height: 104 },
+      { walk: 10, idle: 10, attack: 10, ko: 10 },
+      "cleave",
+      "death",
+    ),
+  ),
+  bossOnly(
+    wzBeast(
+      "itch-willyee-thunder-titan",
+      "thunder-titan",
+      "Thunder Titan",
+      "bosses/thunder_titan",
+      { height: 104 },
+      { walk: 7, idle: 7, attack: 7, ko: 4 },
+      "cleave",
+      "death",
+    ),
+  ),
+  bossOnly(
+    wzBeast(
+      "itch-willyee-void-devourer",
+      "void-devourer",
+      "Void Devourer",
+      "bosses/void_devourer",
+      { height: 104 },
+      { walk: 6, idle: 6, attack: 6, ko: 4 },
+      "cleave",
+      "death",
+    ),
+  ),
+  wyBoss("itch-willyee-sengoku", "tamamo-court-lady", "Tamamo Court Lady", "jp_boss_tamamo_human"),
+  wyHero("itch-willyee-sengoku", "ninja-black", "Black Ninja", "jp_hero_ninja_v_black"),
+  wyHero("itch-willyee-sengoku", "ninja-green", "Green Ninja", "jp_hero_ninja_v_green"),
+  wyHero("itch-willyee-sengoku", "silver-samurai", "Silver Samurai", "jp_hero_samurai_v_silver"),
+  wyMob("itch-willyee-sengoku", "matchlock-ashigaru", "Matchlock Ashigaru", "jp_mob_ashigaru_gun"),
+  wyMob("itch-willyee-sengoku", "bakeneko", "Bakeneko", "jp_mob_bakeneko"),
+  wyMob("itch-willyee-sengoku", "bandit", "Bandit", "jp_mob_bandit"),
+  wyMob("itch-willyee-sengoku", "lantern-ghost-blue", "Blue Lantern Ghost", "jp_mob_chochin_v_blue"),
+  wyMob("itch-willyee-sengoku", "lantern-ghost-purple", "Purple Lantern Ghost", "jp_mob_chochin_v_purple"),
+  wyMob("itch-willyee-sengoku", "enemy-ninja", "Enemy Ninja", "jp_mob_enemy_ninja"),
+  wyMob("itch-willyee-sengoku", "gaki", "Gaki", "jp_mob_gaki"),
+  bossOnly(wyMob("itch-willyee-sengoku", "gashadokuro", "Gashadokuro", "jp_mob_gashadokuro")),
+  wyMob("itch-willyee-sengoku", "hitotsume", "Hitotsume", "jp_mob_hitotsume"),
+  wyMob("itch-willyee-sengoku", "ittan-momen", "Ittan-momen", "jp_mob_ittan"),
+  wyMob("itch-willyee-sengoku", "kamaitachi", "Kamaitachi", "jp_mob_kamaitachi"),
+  wyMob("itch-willyee-sengoku", "kappa-blue", "Blue Kappa", "jp_mob_kappa_v_blue"),
+  wyMob("itch-willyee-sengoku", "kasa-obake", "Kasa-obake", "jp_mob_kasaobake"),
+  wyMob("itch-willyee-sengoku", "fox-spirit-silver", "Silver Fox Spirit", "jp_mob_kitsune_v_silver"),
+  wyMob("itch-willyee-sengoku", "nurikabe", "Nurikabe", "jp_mob_nurikabe"),
+  wyMob("itch-willyee-sengoku", "red-oni", "Red Oni", "jp_mob_oni"),
+  wyMob("itch-willyee-sengoku", "blue-oni", "Blue Oni", "jp_mob_oni_v_blue"),
+  wyMob("itch-willyee-sengoku", "green-oni", "Green Oni", "jp_mob_oni_v_green"),
+  wyMob("itch-willyee-sengoku", "rokurokubi", "Rokurokubi", "jp_mob_rokurokubi"),
+  wyMob("itch-willyee-sengoku", "ronin-enemy", "Ronin Enemy", "jp_mob_ronin_enemy"),
+  bossOnly(wyBoss("itch-willyee-xianxia", "fallen-immortal", "Fallen Immortal", "xf_boss_fallenimmortal")),
+  bossOnly(wyBoss("itch-willyee-xianxia", "jiaolong", "Jiaolong", "xf_boss_jiaolong")),
+  bossOnly(wyBoss("itch-willyee-xianxia", "nine-tail-spirit", "Nine Tail Spirit", "xf_boss_ninetail")),
+  wyHero("itch-willyee-xianxia", "spear-guard-blue", "Blue Spear Guard", "xf_hero_spearman_v_blue"),
+  wyHero("itch-willyee-xianxia", "spear-guard-brown", "Brown Spear Guard", "xf_hero_spearman_v_brown"),
+  wyHero("itch-willyee-xianxia", "bamboo-beggar", "Bamboo Beggar", "xf_hero_staffbeggar"),
+  wyHero("itch-willyee-xianxia", "wandering-swordsman", "Wandering Swordsman", "xf_hero_swordsman"),
+  wyHero("itch-willyee-xianxia", "swordsman-black", "Black Swordsman", "xf_hero_swordsman_v_black"),
+  wyHero("itch-willyee-xianxia", "swordsman-green", "Green Swordsman", "xf_hero_swordsman_v_green"),
+  wyHero("itch-willyee-xianxia", "swordsman-red", "Red Swordsman", "xf_hero_swordsman_v_red"),
+  wyMob("itch-willyee-xianxia", "bat-demon", "Bat Demon", "xf_mob_bat"),
+  wyMob("itch-willyee-xianxia", "foxfire", "Foxfire", "xf_mob_foxfire"),
+  wyMob("itch-willyee-xianxia", "foxfire-green", "Green Foxfire", "xf_mob_foxfire_v_green"),
+  wyMob("itch-willyee-xianxia", "foxfire-red", "Red Foxfire", "xf_mob_foxfire_v_red"),
+  wyMob("itch-willyee-xianxia", "pale-ghost-crimson", "Crimson Ghost", "xf_mob_ghost_v_crimson"),
+  wyMob("itch-willyee-xianxia", "pale-ghost-gold", "Gold Ghost", "xf_mob_ghost_v_gold"),
+  wyMob("itch-willyee-xianxia", "pale-ghost-violet", "Violet Ghost", "xf_mob_ghost_v_violet"),
+  bossOnly(wyMob("itch-willyee-xianxia", "jade-golem", "Jade Golem", "xf_mob_golem")),
+  wyMob("itch-willyee-xianxia", "hopping-corpse-purple", "Purple Hopping Corpse", "xf_mob_jiangshi_v_purple"),
+  wyMob("itch-willyee-xianxia", "hopping-corpse-red", "Red Hopping Corpse", "xf_mob_jiangshi_v_red"),
+  wyMob("itch-willyee-xianxia", "paper-doll", "Paper Doll", "xf_mob_paperdoll"),
+  wyMob("itch-willyee-xianxia", "peach-spirit", "Peach Spirit", "xf_mob_peachspirit"),
+  wyMob("itch-willyee-xianxia", "bone-soldier", "Bone Soldier", "xf_mob_skeleton"),
+  wyMob("itch-willyee-xianxia", "heavenly-soldier", "Heavenly Soldier", "xf_mob_soldier"),
+  wyMob("itch-willyee-xianxia", "sword-spirit", "Sword Spirit", "xf_mob_swordspirit"),
+  wyMob("itch-willyee-xianxia", "sword-spirit-blood", "Blood Sword Spirit", "xf_mob_swordspirit_v_blood"),
+  wyMob("itch-willyee-xianxia", "sword-spirit-gold", "Gold Sword Spirit", "xf_mob_swordspirit_v_gold"),
+  bossOnly(wyMob("itch-willyee-xianxia", "jade-treant", "Jade Treant", "xf_mob_treant")),
+  wyMob("itch-willyee-xianxia", "water-ghost", "Water Ghost", "xf_mob_waterghost"),
 ];
 
 // ---------------------------------------------------------------- sources
@@ -1474,6 +1864,7 @@ function buildCharacter(c: Character) {
     source: PACKS[c.pack].source,
     ...(c.head ? { head: c.head } : {}), // where hats go (src/served/hats.ts), when it isn't the top of the figure
     ...(c.attack ? {} : { combatFallback: "effects" }),
+    ...(c.boss ? { boss: true } : {}),
   };
   return { entry, png: png.encodePng(atlas), cell: cw + " x " + ch, frames: order.length };
 }

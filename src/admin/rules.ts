@@ -127,6 +127,7 @@ const GROUPS: {
     fields: [
       { key: "lootEveryMin", label: "Loot drop every (0 = off)", unit: "min", min: 0, max: 240 },
       { key: "lootWindowSec", label: "Loot window", unit: "s", min: 10, max: 300 },
+      { key: "lootNothingPct", label: "Chance of getting nothing", unit: "%", min: 0, max: 100 },
       { key: "lootStreamerLuck", label: "Streamer's better loot odds (0 = none)", unit: "%", min: 0, max: 100 },
       { key: "lootOwnedCommon", label: "Common win, all owned", unit: "$", min: 1, max: 500 },
       { key: "lootOwnedRare", label: "Rare win, all owned", unit: "$", min: 1, max: 500 },
