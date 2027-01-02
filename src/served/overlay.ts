@@ -119,12 +119,16 @@ function exposeDebug() {
 async function start() {
   if (!stage) return;
   await configure();
+  // the arena catalog already holds the built-ins, so start it beside the channel read; off channels don't wait for it
+  const arenaCatalog = arenaEnabled && !arenaDemo ? loadArenaCatalog() : null;
   const { off, first } = demo ? { off: "", first: undefined } : await readChannel();
   if (off) return showOff(off);
   addEventListener("resize", resize);
   resize();
-  if (!(await addCatalog("./assets/characters.json"))) updateStatus("Using fallback characters");
-  if (arenaEnabled && !arenaDemo) await loadArenaCatalog();
+  // the bundled list fills in when the channel's catalog failed, or came without the built-ins (the server couldn't read them)
+  if (arenaCatalog) await arenaCatalog;
+  if (!fighterIds().length && !(await addCatalog("./assets/characters.json")))
+    updateStatus("Using fallback characters");
   ids.push(...fighterIds());
   watchBuild();
   startDrawing();
