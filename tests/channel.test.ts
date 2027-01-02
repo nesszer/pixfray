@@ -8,7 +8,7 @@ import { clientNetwork } from "../server/client-network.ts";
 import { AuthStore } from "../server/auth.ts";
 import { logRoomError } from "../server/developer.ts";
 import { createInitialState } from "../server/game.ts";
-import { asEnv, fakeCtx, fakeSql, fullStats, must } from "./fakes.ts";
+import { asEnv, fakeCtx, fakeSql, forgetSchemaVersion, fullStats, must } from "./fakes.ts";
 import type { FakeSocketLike, FakeSql, Loose } from "./fakes.ts";
 import { shortWaits } from "./short-waits.ts";
 import { ensureSetupSchema, readSteps, welcomeFirstOverlay } from "../server/setup-steps.ts";
@@ -604,6 +604,7 @@ test("rank history starts from the current ranks in a room that had fighters bef
   r.sql("UPDATE profiles SET elo = 1042, wins = 5, losses = 1 WHERE user_id = ?", "u1");
   for (const name of ["rank_log_insert", "rank_log_update"]) r.sql("DROP TRIGGER " + name);
   r.sql("DROP TABLE rank_log");
+  forgetSchemaVersion(r.ctx.storage.sql);
   const again = new ChannelRoom(r.ctx, asEnv({ INTERNAL_SECRET: SECRET }));
   const rows = again.ctx.storage.sql.exec("SELECT user_id, elo, wins, losses FROM rank_log").toArray();
   assert.deepEqual(rows, [{ user_id: "u1", elo: 1042, wins: 5, losses: 1 }]);

@@ -12,16 +12,23 @@ export type RankRow = { at: number; userId: string; username: string; elo: numbe
 /** A fighter's rank: what rankBefore returns and restoreRank puts back. */
 export type Rank = { elo: number; wins: number; losses: number };
 
-/** Called from ChannelRoom's constructor, after the profiles table exists. */
-export function ensureRankLogSchema(sql: SqlStorage, now: number): void {
+/** Drops rank_log rows older than RANK_LOG_DAYS. Runs on every room wake (the schema fast path too). */
+export function pruneRankLog(sql: SqlStorage, now: number): void {
+  sql.exec("DELETE FROM rank_log WHERE at < ?", now - RANK_LOG_DAYS * DAY_MS);
+}
+
+/** Called from ChannelRoom's constructor, after the profiles table exists. Returns whether profiles_rank was built. */
+export function ensureRankLogSchema(sql: SqlStorage, now: number): boolean {
   // table_info, not sqlite_master: that scan reads one row per table, index and trigger each time a room wakes
   const fresh = !sql.exec("PRAGMA table_info(rank_log)").toArray().length;
   // The leaderboard reads profiles in this order (room-leaderboard.ts leaderboard) and stops at 100 rows. The first build
   // writes one row per profile; if that is refused (the daily write limit), the room still starts, the leaderboard
   // sorts as before, and the next start tries again.
+  let indexBuilt = true;
   try {
     sql.exec("CREATE INDEX IF NOT EXISTS profiles_rank ON profiles(elo DESC, wins DESC, username COLLATE NOCASE ASC)");
   } catch (e) {
+    indexBuilt = false;
     console.error(JSON.stringify({ log: "room", message: "leaderboard index not built", error: String(e) }));
   }
   sql.exec(
@@ -40,7 +47,8 @@ export function ensureRankLogSchema(sql: SqlStorage, now: number): void {
       "INSERT INTO rank_log (at, user_id, username, elo, wins, losses) SELECT ?, user_id, username, elo, wins, losses FROM profiles",
       now,
     );
-  sql.exec("DELETE FROM rank_log WHERE at < ?", now - RANK_LOG_DAYS * DAY_MS);
+  pruneRankLog(sql, now);
+  return indexBuilt;
 }
 
 /** Newest first. `user` is a user id, or a login: a login means the account that holds it now (see currentUserId). */

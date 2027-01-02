@@ -18,7 +18,7 @@ import {
 } from "./channel-room.ts";
 import { leaderboard } from "../server/room-leaderboard.ts";
 import { hiddenResults } from "../server/game.ts";
-import { fakeCtx, must } from "./fakes.ts";
+import { fakeCtx, forgetSchemaVersion, must } from "./fakes.ts";
 
 const CHANNEL = "nesszerra";
 // The queries that read every profile, sprite or character row: what a saved row is there to avoid.
@@ -298,6 +298,7 @@ test("(wake) a room with negative balances and no triggers is repaired on wake, 
   sql.exec("UPDATE profiles SET dollars = -50 WHERE user_id = 'u1'");
   // a room from before the balance marker existed
   sql.exec("DELETE FROM room_marks");
+  forgetSchemaVersion(sql);
 
   const first = wake(r);
   assert.equal(

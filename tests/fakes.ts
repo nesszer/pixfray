@@ -140,6 +140,12 @@ export const asEnv = (env: object): Env => env as Env; // a partial Env on purpo
 /** An ExecutionContext with only the calls the Worker makes (waitUntil). */
 export const asExecutionContext = (ctx: Partial<ExecutionContext>): ExecutionContext => ctx as ExecutionContext; // partial on purpose
 
+/** Drops schema_version so the next ChannelRoom construction runs the full schema DDL (a legacy room or schema bump). */
+export function forgetSchemaVersion(sql: FakeSql | SqlStorage): void {
+  // Why: SqlStorage and FakeSql have the same one-string exec overload, but the union's overloads don't intersect.
+  (sql as FakeSql).exec("DROP TABLE IF EXISTS schema_version");
+}
+
 /** `value`, after asserting it is there; for reads the test expects to find (Map.get, find, an index). */
 export function must<T>(value: T | null | undefined, message?: string): T {
   assert.ok(value !== undefined && value !== null, message ?? "expected a value");
