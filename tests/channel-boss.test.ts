@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { shortWaits } from "./short-waits.ts";
 import { MAX_DOLLARS } from "../server/room-shared.ts";
 import { commandsToday } from "../server/dedupe.ts";
-import { postBossClose } from "../server/room-boss.ts";
+import { postBossClose, runBoss } from "../server/room-boss.ts";
 import { DEV, OWNER, botRoom, fakeTwitch, newBotRoom, room, LOOT, type TestRoom } from "./channel-room.ts";
-import type { Loose } from "./fakes.ts";
+import type { FakeState, Loose } from "./fakes.ts";
 
 shortWaits();
 
@@ -541,4 +541,156 @@ test("boss: config defaults and invalid_config_* rejections", async () => {
     for (const v of [-1, 501, 1.5, "3"])
       assert.equal((await cfg({ [key]: v })).body.reason, "invalid_config_" + key, key + " " + String(v));
   }
+});
+
+// Every SQL statement run during `run`, in order.
+const sqlStatements = async (r: { ctx: FakeState }, run: () => Promise<unknown>): Promise<string[]> => {
+  const statements: string[] = [];
+  const sql = r.ctx.storage.sql;
+  const exec = sql.exec.bind(sql);
+  // The spread forwards the original arguments; the cast restores the overloaded signature the fake binds.
+  const wrapped = (...args: [string, ...unknown[]]) => {
+    statements.push(args[0]);
+    return exec(...(args as Parameters<typeof exec>));
+  };
+  sql.exec = wrapped as typeof sql.exec;
+  try {
+    await run();
+  } finally {
+    sql.exec = exec;
+  }
+  return statements;
+};
+
+test("boss: repeat !hit is plain chat and does one membership check per line", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOSS }, "alice");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 26, 12) });
+  await r.devLive(true);
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  assert.equal(await r.line("u1", "alice", "!hit"), "");
+  const before = changes(r);
+  const lines = 10;
+  const statements = await sqlStatements(r, async () => {
+    for (let i = 0; i < lines; i++) assert.equal(await r.line("u1", "alice", "!hit"), "", "repeat !hit: no reply");
+  });
+  assert.equal(changes(r), before, "repeat !hit writes no rows");
+  assert.ok(statements.length <= lines * 4, `repeat !hit: ${statements.length} statements for ${lines} lines`);
+  assert.equal(
+    statements.some((q) => /SELECT fighters FROM boss_fight/.test(q)),
+    false,
+    "no whole-map read",
+  );
+});
+
+test("boss: a custom !hit is still a bot command after non-commands skip their second match", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOSS }, "alice");
+  await r.devLive(true);
+  r.sql("INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES ('!hit', 'my hit', 1, 'owner1')");
+  assert.equal(await r.line("u1", "alice", "hello"), "", "plain chat is not a command");
+  assert.equal(await r.line("u1", "alice", "!hit"), "my hit");
+});
+
+test("boss: raid joins use json_set per fighter and schedule the round once", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOSS }, "alice");
+  const live = r.live();
+  const start = Date.UTC(2026, 11, 26, 12);
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  t.mock.method(Math, "random", () => 0.5);
+  await r.devLive(true);
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  r.sql("UPDATE boss_fight SET hp = 100000, max_hp = 100000 WHERE id = 1");
+  const lines = 25;
+  const statements = await sqlStatements(r, async () => {
+    for (let i = 0; i < lines; i++) {
+      const id = `raid-${i}`; // hyphen and colon ids exercise the quoted JSON path
+      assert.equal(await r.line(id, `raid${i}`, "!hit"), "");
+    }
+  });
+  assert.ok(statements.length <= lines * 22, `raid joins: ${statements.length} statements for ${lines} joins`);
+  const fight = r.sql("SELECT fighters, round_at, hit_seq FROM boss_fight WHERE id = 1")[0] ?? {};
+  const fighters = JSON.parse(String(fight.fighters));
+  assert.equal(Object.keys(fighters).length, lines);
+  for (let i = 0; i < lines; i++) assert.equal(fighters[`raid-${i}`]?.hits, 1);
+  assert.equal(fight.hit_seq, lines);
+  assert.equal(fight.round_at, start + 4000, "only the first join set the round");
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM boss_hit")[0]?.n, lines);
+  assert.equal(bossPushes(live).filter((m) => m.hit).length, lines);
+});
+
+test("boss: settling many hitters batches saves and payouts, keeping damage order, cap and filters", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOSS }, "alice");
+  const live = r.live();
+  const start = Date.UTC(2026, 11, 26, 12);
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  t.mock.method(Math, "random", () => 0.5);
+  await r.devLive(true);
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  const n = 30;
+  const fighters: Record<
+    string,
+    { name: string; hits: number; damage: number; at: number; seq: number; down: number }
+  > = {};
+  const order: { id: string; damage: number }[] = [];
+  // zzz has no saved profile and goes first in the round, so the round's extra damage never touches the ranked rows.
+  fighters.zzz = { name: "zzz", hits: 1, damage: 5000, at: start, seq: 0, down: 0 };
+  for (let i = 0; i < n; i++) {
+    const id = `h${String(i).padStart(2, "0")}`;
+    const damage = 1000 - (((i * 7) % n) + 1) * 10;
+    fighters[id] = { name: id, hits: 1, damage, at: start + i, seq: i + 1, down: 0 };
+    order.push({ id, damage });
+    r.sql(
+      "INSERT INTO boss_hit (user_id, login, display_name, hits, damage, last_hit_at, reached_at, reached_seq) VALUES (?, ?, ?, 0, 0, 0, 0, 0)",
+      id,
+      id,
+      id,
+    );
+  }
+  const young = "h05",
+    unsaved = "h07",
+    capped = "h03",
+    nearCap = "h04";
+  for (const { id } of order) {
+    if (id === unsaved) continue;
+    const created = id === young ? start - 86_400_000 : start - 400 * 86_400_000;
+    const wallet = id === capped ? MAX_DOLLARS : id === nearCap ? MAX_DOLLARS - 5 : 0;
+    r.sql(
+      "INSERT INTO profiles (user_id, username, display_name, avatar, color, default_ability, elo, wins, losses, last_seen, dollars, account_created_at) VALUES (?, ?, ?, '', '#ffffff', 'strike', 1000, 0, 0, 0, ?, ?)",
+      id,
+      id,
+      id,
+      wallet,
+      created,
+    );
+  }
+  r.sql(
+    "UPDATE boss_fight SET hp = 1, round_at = ?, round_n = 1, hit_seq = ?, fighters = ? WHERE id = 1",
+    start - 1,
+    n,
+    JSON.stringify(fighters),
+  );
+  const expected = order
+    .filter(({ id }) => id !== young && id !== unsaved && id !== capped)
+    .sort((a, b) => b.damage - a.damage)
+    .map(({ id }) => id);
+  const statements = await sqlStatements(r, () => runBoss(r, "nesszerra", start, "test"));
+  assert.ok(statements.length <= 50, `settle: ${statements.length} statements for ${n} hitters`);
+  assert.equal(
+    statements.some((q) => q.startsWith("UPDATE boss_hit SET hits = ?")),
+    false,
+    "no per-fighter save UPDATE",
+  );
+  const last = bossPushes(live).at(-1);
+  assert.ok(last?.result, "the killing push carries the result");
+  assert.deepEqual(last.result.paid, expected, "paid keeps damage order and skips young, unsaved and capped");
+  assert.equal(dollars(r, capped), MAX_DOLLARS, "capped account unchanged");
+  assert.equal(dollars(r, nearCap), MAX_DOLLARS, "near-cap account capped at MAX_DOLLARS");
+  assert.equal(dollars(r, young), 0, "young account unpaid");
+  assert.equal(dollars(r, expected[0] ?? ""), 10, "top eligible hitter paid");
+  const saved = r.sql("SELECT hits, damage FROM boss_hit WHERE user_id = 'h00'")[0] ?? {};
+  assert.equal(Number(saved.hits), 1, "saveFighters copied hits from the fighters map");
+  assert.equal(Number(saved.damage), order[0]?.damage, "saveFighters copied damage from the fighters map");
 });
