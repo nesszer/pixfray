@@ -12,7 +12,7 @@ import { ensureUploadSchema } from "./uploads.ts";
 import { ensureRankLogSchema } from "./ranklog.ts";
 import { ensureDeveloperSchema, logRoomError, logRoomEvent } from "./developer.ts";
 import { ensureSetupSchema, markStep, welcomeFirstOverlay } from "./setup-steps.ts";
-import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace } from "./tracker.ts";
+import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace, traceAlarmSet } from "./tracker.ts";
 import { botDropText } from "./eventsub.ts";
 import { checkChannelSubscription, lookupAccountAge, subscriptionCheckDue } from "./chat-adapter.ts";
 import { channelPlatform, parseChannelKey } from "./platforms.ts";
@@ -869,8 +869,9 @@ export class ChannelRoom extends DurableObject<Env> {
     // Same target as this instance last set: setAlarm again would write a row for nothing (alarm() resets alarmAt).
     if (at === this.alarmAt) return;
     // traced only when the target moves; the same alarm set again by every command would flood the log
-    if (!(this.quietAlarm && (next.why === "loot" || timersParked(this))))
-      trace(this, "alarm", "set " + next.why, { channel: state.channel, inMs: at - now, due: due.length });
+    const parked = timersParked(this);
+    if (!(this.quietAlarm && (next.why === "loot" || parked)))
+      traceAlarmSet(this, next.why, state.channel, at - now, due.length, parked);
     this.alarmAt = at; // before the await, so a schedule while this one is in flight sees it
     try {
       await this.ctx.storage.setAlarm(at);
@@ -905,7 +906,8 @@ export class ChannelRoom extends DurableObject<Env> {
     // An offline channel's loot timer wakes the room every few minutes for nothing; that run is traced only if it acted,
     // so it can't crowd the alarm log's daily store cap.
     const lootOnly = reasons.length === 1 && reasons[0] === "loot";
-    noteAlarm(this, reasons, lateMs, channel, lootOnly);
+    const parkedCheck = reasons.length === 1 && reasons[0] === "chat_check" && timersParked(this);
+    noteAlarm(this, reasons, lateMs, channel, lootOnly, !parkedCheck);
     // Each step is guarded on its own, so a failing tick or chat check can't stop the result lines after it.
     const since = this.readState(channel).revision;
     try {

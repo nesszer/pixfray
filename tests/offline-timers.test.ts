@@ -301,3 +301,26 @@ test("timers switched off and on while parked run again when the stream is live"
   assert.ok(countLines(tw, LOOT_LINE) >= 1, "drops run again");
   assert.ok(countLines(tw, DUEL_LINE) >= 1, "the reminder runs again");
 });
+
+test("offline: a parked room's hourly chat_check stores no alarm rows; a live check still does", async (t) => {
+  clock(t);
+  const tw = fakeTwitch(t);
+  const r = await parkedRoom(t, tw);
+  const alarmLog = (room: TestRoom) =>
+    room.sql("SELECT message FROM error_log WHERE source = 'alarm' ORDER BY id").map((x) => String(x.message));
+  const before = alarmLog(r).length;
+  const wakes = await runAlarms(t, r, HOUR + 5 * MIN);
+  assert.ok(wakes >= 1, "the hourly check wakes the parked room");
+  assert.equal(parkedFlag(r), 1, "the room stayed parked");
+  assert.deepEqual(alarmLog(r).slice(before), [], "parked chat_check run and next set stay in Workers Logs only");
+
+  const live = await timerRoom(tw, "bob");
+  await live.devLive(true);
+  await runAlarms(t, live, HOUR + 5 * MIN);
+  const liveLog = alarmLog(live);
+  assert.ok(
+    liveLog.some((m) => m.startsWith("ran chat_check")),
+    "a live chat_check run is stored",
+  );
+  assert.ok(liveLog.includes("set chat_check"), "a live chat_check next set is stored");
+});
