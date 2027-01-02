@@ -74,7 +74,6 @@ import {
   LOOT_SUMMARY_GIVE_UP_MS,
   LOOT_MARKERS,
   LOOT_SUMMARY_RETRY_MS,
-  lootRuns,
   lootClaimText,
   lootClosedText,
   lootNewAccountText,
@@ -177,10 +176,10 @@ export const QUICK_COMMANDS: {
       data: given,
     };
   },
-  help: (room, { origin, channel }) => ({
-    reply: chatHelpText({ origin, channel, loot: lootRuns(room.env, channel), compact: compactOn(room, channel) }),
-    reason: "help",
-  }),
+  help(room, ask) {
+    const hasFighter = Boolean(getProfile(room, ask.userId, room.readState(ask.channel).config));
+    return { reply: chatHelpText({ ...ask, hasFighter, compact: compactOn(room, ask.channel) }), reason: "help" };
+  },
   changelog: (_room, { origin }) => ({ reply: chatChangelogText({ origin }), reason: "changelog" }),
   top: (room, { channel, origin, now }) => ({
     reply: chatTopText(leaderboard(room, channel, now, { top: 5 }), { origin, channel }),
@@ -423,14 +422,14 @@ export async function botCommand(
       botId: validUserId(msg.botId),
     });
     const expired = expiredLines(room, room.readState(channel), since);
-    lines = [
-      ...expired,
-      legacyCommandReply(first, action, out.reply),
-      ...(botId && validUserId(input.userId) !== botId
+    const extra =
+      botId && validUserId(input.userId) !== botId
         ? await botAnswer(room, channel, input, out, { botId, origin, subscriptionId })
-        : []),
-    ];
-    return json(sendBotLines(room, lines, channel, expired.length));
+        : [];
+    lines = [...expired, legacyCommandReply(first, action, out.reply), ...extra];
+    const sent = sendBotLines(room, lines, channel, expired.length);
+    if (out.reason === "help" && sent.replies.includes(lines[expired.length] || "")) count(room, "fray_reply");
+    return json(sent);
   }
   return json(sendBotLines(room, lines, channel));
 }

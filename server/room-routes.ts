@@ -58,10 +58,12 @@ import {
   validUserId,
 } from "./room-shared.ts";
 import { json, refuse } from "./http.ts";
+import { restrictedConfigKeys } from "./config-roles.ts";
 import { overlayProgress, replayWelcome } from "./setup-steps.ts";
 import type { JsonObject, Look, ProfileRow, SavedProfile } from "./room-shared.ts";
 import { noteBotSent } from "./room-bot.ts";
 import { botCommands, editBotCommands } from "./room-commands.ts";
+import { count } from "./tracker.ts";
 import { ingestChat, runLocalChat } from "./local-chat.ts";
 import { cancelBoss } from "./room-boss.ts";
 import {
@@ -317,6 +319,14 @@ const ROUTES: { [route: string]: Handler } = {
         actorRole: admin.value.actorRole,
         payload: admin.value.payload,
       };
+    if (
+      ask.actorRole === "mod" &&
+      (action === "rollbackConfig" || (action === "config" && restrictedConfigKeys(ask.payload).length > 0))
+    )
+      return json(
+        { error: "Only the channel's broadcaster can change these settings", reason: "broadcaster_only" },
+        403,
+      );
     const special = own(ADMIN_ACTIONS, action);
     if (special) return special(room, ask);
     const rewritten = own(ADMIN_PAYLOADS, action)?.(room, ask.payload) ?? { payload: ask.payload };
@@ -647,7 +657,8 @@ function saveProfile(room: ChannelRoom, channel: string, userId: string, input: 
     return { ok: false, reason: "invalid_profile" };
 
   const now = Date.now();
-  let since = 0;
+  let since = 0,
+    created = false;
   const out = room.transaction((): SaveResult => {
     const state = room.readState(channel);
     since = state.revision;
@@ -740,9 +751,19 @@ function saveProfile(room: ChannelRoom, channel: string, userId: string, input: 
       dollars: existing?.dollars || 0,
       styleDollars: existing?.styleDollars || 0,
     };
+    created = !existing;
     return { ok: true, profile: saved, state: result.state };
   });
-  if (out.ok) room.traceEvents(channel, out.state, since);
+  if (out.ok) {
+    room.traceEvents(channel, out.state, since);
+    // Funnel counter (docs/CONTRACTS.md §2): a first-time fighter saved by a chatter on their first stream.
+    if (created) {
+      const row = room.ctx.storage.sql
+        .exec<{ streams_seen: number }>("SELECT streams_seen FROM sentry_chatters WHERE user_id = ?", userId)
+        .toArray()[0];
+      if (row && row.streams_seen <= 1) count(room, "new_chatter_fighter");
+    }
+  }
   return out;
 }
 

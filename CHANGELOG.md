@@ -15,6 +15,32 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.45.0 - 2027-01-02
+
+`!fray` and its timed reminder now invite people to the site instead of listing commands.
+
+- `server/replies.ts`: `chatHelpText` names the asker and depends on whether they have a fighter; the new `chatReminderText` is the timed line.
+- `server/room-bot.ts`, `server/channel.ts`: pass the asker's fighter, and whether duels are on.
+
+## 0.44.7 - 2027-01-02
+
+Two daily funnel counters on `/api/dev/stats`, to tell whether new chatters try to join and stop, or never try:
+
+- `server/room-bot.ts`: `fray_reply` counts each `!fray` help reply the bot sends to chat (not the timed reminder, not `!fray on/off/debug`, not a reply held back by the 30 s cap).
+- `server/room-routes.ts`: `new_chatter_fighter` counts each first-time fighter saved by a chatter whose sentry row is on their first stream (`streams_seen` 1).
+- `docs/CONTRACTS.md`: both counters listed under `/api/dev/stats`.
+- `tests/channel-bot.test.ts`: covers both counters and the cases they leave out.
+
+## 0.44.6 - 2027-01-02
+
+Hardening from the round-5 hunt: a channel moderator can no longer change economy, rank, loot or price config keys (or roll back config), the old-cookie migration only runs on page requests (so anonymous API requests with an old-name cookie no longer pay an AuthStore read each), and an owner-off channel still serves its public crown board.
+
+- `server/config-roles.ts`: broadcaster/owner-only config key list and `restrictedConfigKeys`.
+- `server/room-routes.ts`: mod `config` patches touching restricted keys and mod `rollbackConfig` answer 403 `broadcaster_only`; `server/developer.ts` owner dev settings pass `actorRole:"owner"`.
+- `server/auth.ts`: `migrateSessionCookie` only runs for page paths.
+- `server/worker.ts`: `heldOpen` includes `crown`.
+- `docs/CONTRACTS.md`: config/rollback rows and cookie migration note.
+
 ## 0.44.5 - 2027-01-01
 
 On-demand `!drop` loot drops opened by a moderator are capped at 10 per channel per UTC day (broadcaster not limited; automatic drops not counted), so a mod can no longer mint unlimited dollars and loot items through repeated `!drop` + `!loot` and bypass the mod gift limit.
