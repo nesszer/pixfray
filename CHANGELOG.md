@@ -15,6 +15,21 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.48.0 - 2027-01-02
+
+A chat boss also comes by itself: every 45 to 60 minutes while the channel is live and at least 3 people are watching.
+
+- `server/boss.ts`, `server/room-boss.ts`, `server/channel.ts`, `server/room-parking.ts`: a boss timer (`boss_fight.auto_at`, alarm reason `boss_auto`) beside the loot timer. It never opens during a loot drop or another boss, shares the 5-a-day limit with `!boss`, starts over after any boss, and is parked while the channel is offline.
+- `server/eventsub.ts`, `server/chat-adapter.ts`: the live check also returns Twitch's viewer count.
+- `src/admin/rules.ts`: the "Bosses come by themselves" switch (`bossAuto`, on by default) in the Chat boss group.
+- `server/config-roles.ts`: only the broadcaster or the owner can change the two boss payouts, like the other payouts; a moderator could before.
+
+The chat boss hits back, and one `!hit` keeps a fighter attacking until the fight ends.
+
+- `server/boss.ts`, `server/room-boss.ts`, `server/channel.ts`: a combat round every 4 seconds from the room's alarm. Every standing fighter attacks, then the boss knocks out a quarter of them every 2nd round, every round under 30% health. Each fighter's totals live in one `boss_fight` row, so a round costs one row write. Boss health is now 220 for each of the last fight's hitters, scaled to the fight's length.
+- `src/served/overlay-boss-strike.ts`: fighters run up and swing, and each boss winds up and strikes with its own attack animation, knockouts and a red rage look.
+- `src/served/boss-sound-styles.ts`, `src/admin/rules.ts`: the Boss sounds pick on the Rules tab (`bossSounds`: classic, deep, arcade, soft, off), and `bosssounds=` in the overlay link.
+
 ## 0.47.0 - 2027-01-02
 
 `!loot` can now find nothing: 25% of rolls by default, taken out of the $3-8 band so the better prizes keep their odds.
