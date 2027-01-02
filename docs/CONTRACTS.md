@@ -704,8 +704,8 @@ CatalogEntry = {id, label, url, frames:[Frame], fps, anchor:{x:0.5,y:1}, license
 Frame = {x, y, w, h}   // pixel rectangle in the atlas at `url`
 ```
 
-`boss:true` marks a character only a chat boss fight shows (`BOSSES` in `server/boss.ts`): the picker and the overlay's
-random fighters leave it out, and saving a fighter with it is 400, logged as `boss_only`.
+`boss:true` marks a character only a chat boss fight shows (`BOSSES` in `server/boss.ts`): the picker, `!avatar` and the
+overlay's random fighters leave it out, and saving a fighter with it is 400, logged as `boss_only`.
 
 Fallbacks: `idle` and `walk` fall back to `frames`. `combatFallback:"effects"` marks a custom upload
 without attack frames; `mode:"single"` (one PNG), and any sprite with one frame, is posed by the overlay (`src/served/overlay-motion.ts`):

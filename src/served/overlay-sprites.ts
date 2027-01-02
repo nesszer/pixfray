@@ -41,6 +41,8 @@ export const ids: string[] = [];
 /** The built-in characters a fighter can wear: uploads and boss-only characters are left out. */
 export const fighterIds = (): string[] =>
   [...sprites].filter(([, sprite]) => !sprite.custom && !sprite.boss).map(([id]) => id);
+/** A chatter may wear this one: it is in the catalog and isn't boss-only. */
+export const canWear = (id: string): boolean => sprites.has(id) && !sprites.get(id)?.boss;
 export const missingAvatars = new Set<string>();
 export let lastCatalogFetch = 0;
 
