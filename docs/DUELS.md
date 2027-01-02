@@ -92,6 +92,7 @@ The duel is rolled at once, the moment the challenge is accepted.
   still wins, and those names stay free for new custom commands.
 - A legendary pet gives +1 to 4 different stats, rolled at random when you buy it. You can reroll them
   once for free on the Fighter tab; the new set is always different. Not during a challenge or duel.
+- The shop has 28 built-in pets, from Common to Legendary, plus any the channel's mods upload.
 - A fighter can bring up to 3 pets at once: a lead pet and up to two more, in order. Every brought pet's stat
   boost adds up, on top of the level the channel allows (3 rare pets of one stat give up to 6 on that stat).
   Level sync counts the sum. A change of pets that changes the boost is refused during a challenge or duel, as before.
