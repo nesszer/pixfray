@@ -77,12 +77,13 @@ export async function rotateOverlayKey(env: Env, channel: string): Promise<strin
 
 /** The room path for a live upgrade: role=overlay only when asked, trusted=1 only when ?key matches the stored key. */
 export async function livePath(env: Env, channel: string, url: URL): Promise<string> {
-  if (url.searchParams.get("role") !== "overlay") return "/live";
+  const delta = url.searchParams.get("delta") === "1" ? "&delta=1" : "";
+  if (url.searchParams.get("role") !== "overlay") return "/live" + (delta ? "?delta=1" : "");
   const key = url.searchParams.get("key") || "";
-  if (!KEY_SHAPE.test(key)) return "/live?role=overlay";
+  if (!KEY_SHAPE.test(key)) return "/live?role=overlay" + delta;
   const stored = await readKey(env, channel);
   const trusted = stored !== null && timingSafeEqual(stored, key);
-  return "/live?role=overlay" + (trusted ? "&trusted=1" : "");
+  return "/live?role=overlay" + (trusted ? "&trusted=1" : "") + delta;
 }
 
 /** Admin actions for the channel's overlay key (and the bridge secret beside it): broadcaster/owner gated by the Worker. */

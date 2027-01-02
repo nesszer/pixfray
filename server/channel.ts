@@ -44,6 +44,7 @@ import {
   upsertProfile,
 } from "./room-shared.ts";
 import { json } from "./http.ts";
+import { flushLiveFrame, isDeltaSocket, startLiveBase } from "./room-live-delta.ts";
 import { sentSecret } from "./internal-key.ts";
 import type { BotMessage, ChatOutcome, Look, ProfileRow, ProfileTable } from "./room-shared.ts";
 import { route } from "./room-routes.ts";
@@ -170,6 +171,9 @@ export class ChannelRoom extends DurableObject<Env> {
   declare liveFlush: unknown;
   /** The last snapshot sent to the live sockets, as JSON without serverNow: the same one again is not resent. */
   declare liveSent: string | undefined;
+  /** Per-player JSON last sent to delta live sockets, and the last event id sent; undefined until the first delta frame. */
+  declare livePlayerJson: Map<string, string> | undefined;
+  declare liveEventId: string | null | undefined;
   declare botReplies: number[] | undefined;
   declare liveCache: { at: number; stream: LiveStream | null } | undefined;
   /** Duel ids whose expired-challenge line went out. */
@@ -612,9 +616,12 @@ export class ChannelRoom extends DurableObject<Env> {
       ...(clientTag ? [clientTag] : []),
       ...(protectedOverlay ? ["overlay"] : []),
     ]); // "overlay": a protected OBS browser source, counted for /admin
-    server.serializeAttachment({ kind, channel, overlay: trustedOverlay });
+    const delta = new URL(request.url).searchParams.get("delta") === "1";
+    server.serializeAttachment({ kind, channel, overlay: trustedOverlay, delta });
     const result = this.advance(channel, { type: "tick" }, Date.now());
-    server.send(JSON.stringify(this.publicState(result.state))); // a new socket never waits for the coalesced send
+    const first = this.publicState(result.state);
+    server.send(JSON.stringify(first)); // a new socket never waits for the coalesced send
+    startLiveBase(this, first, delta && !live.some(isDeltaSocket)); // first delta socket: baseline at its full frame
     if (trustedOverlay) welcomeFirstOverlay(this, server, result.state);
     // A snapshot still waiting would be older than the one this socket just got: the others get this one instead.
     if (result.changed || this.liveState) this.broadcast(result.state);
@@ -793,12 +800,7 @@ export class ChannelRoom extends DurableObject<Env> {
     const state = this.liveState;
     if (!state) return;
     this.liveState = undefined;
-    const { serverNow, ...rest } = this.publicState(state),
-      same = JSON.stringify(rest);
-    if (same === this.liveSent) return;
-    this.liveSent = same;
-    // serverNow goes last, so the text without it is the comparison key and the whole frame costs one stringify
-    this.sendText(same.slice(0, -1) + ',"serverNow":' + serverNow + "}", this.ctx.getWebSockets("live"));
+    flushLiveFrame(this, this.publicState(state), this.ctx.getWebSockets("live"), (t, s) => this.sendText(t, s));
   }
 
   // Looks and loot pushes go out at once, after any snapshot still waiting: a push never overtakes the state it follows.

@@ -1101,6 +1101,67 @@ test("live snapshots: a burst inside LIVE_FLUSH_MS goes out once with the latest
   assert.ok(Number.isFinite(must(snapshots()[1]).serverNow), "serverNow is still sent");
 });
 
+test("live snapshots: a delta socket gets changed players, removed ids and new events; old sockets keep full frames", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const r = room();
+  await r.saveAll("alice", "bob");
+  const legacy = r.live();
+  const open = () =>
+    r.upgrade(new Request("https://room/live?delta=1", { headers: { Upgrade: "websocket" } }), "live", "nesszerra");
+  await withFakePair(open);
+  // as: the fake pair's server socket records what the room sends
+  const delta = must(r.ctx.sockets.at(-1)) as FakeSocket;
+  assert.equal(delta.sent.length, 1, "the first frame is a full snapshot");
+  const first = must(delta.sent[0]);
+  assert.equal(first.delta, undefined);
+  assert.equal(first.players.length, 2);
+  const s = r.state();
+  s.players = s.players.filter((p) => p.userId !== "u2");
+  must(s.players.find((p) => p.userId === "u1")).hp = 7;
+  s.events.push({ id: "ev-new", type: "test", at: 1 });
+  r.writeState(s);
+  r.broadcast(s);
+  t.mock.timers.tick(LIVE_FLUSH_MS);
+  const snaps = (ws: FakeSocket) => ws.sent.filter((m: Loose) => m.type === "snapshot");
+  const legacyLast = must(snaps(legacy).at(-1));
+  assert.equal(legacyLast.delta, undefined, "old sockets still get a full snapshot");
+  assert.deepEqual(
+    legacyLast.players.map((p: Loose) => p.userId),
+    ["u1"],
+  );
+  assert.ok(legacyLast.events.some((e: Loose) => e.id === "ev-new"));
+  const deltaLast = must(snaps(delta).at(-1));
+  assert.equal(deltaLast.delta, true);
+  assert.deepEqual(
+    deltaLast.players.map((p: Loose) => p.userId),
+    ["u1"],
+  );
+  assert.deepEqual(deltaLast.removed, ["u2"]);
+  assert.deepEqual(
+    deltaLast.events.map((e: Loose) => e.id),
+    ["ev-new"],
+  );
+  const next = r.state();
+  next.events.push({ id: "ev-2", type: "test", at: 2 });
+  r.writeState(next);
+  r.broadcast(next);
+  t.mock.timers.tick(LIVE_FLUSH_MS);
+  const deltaNext = must(snaps(delta).at(-1));
+  assert.deepEqual(
+    [deltaNext.players, deltaNext.removed, deltaNext.events.map((e: Loose) => e.id)],
+    [[], [], ["ev-2"]],
+  );
+  // Hibernation drops the baseline but keeps the sockets: the next frame is full, or a player who left meanwhile stays.
+  r.livePlayerJson = r.liveEventId = r.liveSent = undefined;
+  const woke = r.state();
+  woke.players = [];
+  r.writeState(woke);
+  r.broadcast(woke);
+  t.mock.timers.tick(LIVE_FLUSH_MS);
+  const afterWake = must(snaps(delta).at(-1));
+  assert.deepEqual([afterWake.delta, afterWake.players], [undefined, []], "a full frame after a wake");
+});
+
 test("live snapshots: a new socket gets one at once; a push sent after a waiting snapshot arrives after it", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const r = room();

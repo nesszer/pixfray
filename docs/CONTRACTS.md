@@ -328,7 +328,10 @@ The server sends a snapshot as soon as the socket opens and after visible change
 one starts a 100 ms wait (`LIVE_FLUSH_MS` in `server/channel.ts`), later ones inside it only replace the state, and
 the room then sends the latest state once. So a burst of chat commands reaches each socket as one snapshot. A snapshot
 equal to the last one sent (`serverNow` aside) is not sent again. A socket that opens gets its snapshot at once,
-without the wait. A looks or loot push sends any waiting snapshot first, so a push never arrives ahead of the state
+without the wait. A socket that adds `delta=1` (the overlay client does) still gets that full first frame, then live
+flushes send a delta frame: `{...Snapshot top fields, players: only changed/new players, removed: dropped user ids,
+events: only events newer than the last sent one, delta: true, serverNow}`. The first flush after the
+room wakes from hibernation is a full frame too. Sockets without `delta=1` (old cached overlays) keep getting full snapshots exactly as before. `/api/state` and every reconnect's first frame stay full. A looks or loot push sends any waiting snapshot first, so a push never arrives ahead of the state
 before it. The only
 message a client may send is the text `ping`, which the room's WebSocket auto-response answers with
 `pong` without waking the Durable Object; any other client message closes the socket with 1008.
@@ -347,6 +350,7 @@ Snapshot = {
   chat:{connected:bool, lastSeen:ms, status, bot:bool, local:bool}, config:Config, configVersion:int, round:int,
                                                           // local: the test site's fake chat subscription (local-dev-…), never Twitch
   players:Player[], duels:Duel[], events:Event[],         // events: the last 50, oldest first
+  delta?:true, removed?:string[],                         // delta live frames only: merge players, drop removed ids
   serverNow:ms,                                           // server clock when sent
   loot:Loot,                                              // the loot drop as overlays show it (below)
   boss:BossShow,                                          // the chat boss as overlays show it (below)
