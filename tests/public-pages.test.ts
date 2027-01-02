@@ -203,12 +203,14 @@ test("start/index.html is the home document: PixFray title, canonical and og:url
   );
 });
 test("the home video loads only on press, from the media storage, with a small poster of its own", () => {
-  const video = /<video\b[^>]*>.*?<\/video>/s.exec(read("start/index.html"))?.[0] ?? "";
+  const html = read("start/index.html");
+  const video = /<video\b[^>]*>.*?<\/video>/s.exec(html)?.[0] ?? "";
   assert.match(video, / preload="none"/);
   assert.match(video, / controls /);
   assert.doesNotMatch(video, /autoplay/);
   assert.ok(video.includes('src="%SITE_MEDIA%/pixfray-one-pixel-5-web.mp4"'));
-  assert.ok(video.includes('poster="/assets/clips/one-pixel.jpg"'));
+  assert.ok(video.includes('data-poster="/assets/clips/one-pixel.jpg"'));
+  assert.match(html, /<noscript>.*poster="\/assets\/clips\/one-pixel\.jpg".*<\/noscript>/s);
   assert.ok(statSync(path.join(root, "public/assets/clips/one-pixel.jpg")).size < 153_600);
 });
 test("the public pages and the README never call PixFray free", () => {

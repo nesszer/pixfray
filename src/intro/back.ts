@@ -10,3 +10,18 @@ if (/^[a-z0-9_]{1,25}$/.test(channel)) {
     a.textContent = "Back to " + channel;
   }
 }
+
+// The video poster sits below the fold: load it only once the video is within about a screen, so it never competes with the first frame.
+const video = document.querySelector<HTMLVideoElement>("video.home-video[data-poster]"),
+  poster = video?.dataset.poster;
+if (video && poster) {
+  const watch = new IntersectionObserver(
+    (all) => {
+      if (!all.some((e) => e.isIntersecting)) return;
+      video.poster = poster;
+      watch.disconnect();
+    },
+    { rootMargin: "100% 0px" },
+  );
+  watch.observe(video);
+}

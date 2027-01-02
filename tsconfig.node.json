@@ -75,6 +75,7 @@
     "tests/browser-match-page.ts",
     "tests/encode-failures.ts",
     "tests/steady-head.test.ts",
-    "tests/pet-motion.test.ts"
+    "tests/pet-motion.test.ts",
+    "tests/start-page.test.ts"
   ]
 }

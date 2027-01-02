@@ -35,6 +35,7 @@ import {
 } from "./start-props.ts";
 import * as arena3d from "./start-onboarding-3d.ts";
 import { drawLabels, makeFloat, makeTag, setTagText, type LabelFloat } from "./start-tags.ts";
+import { castUnits, missingCast, nextCastUnit, type CastUnit } from "./start-cast.ts";
 
 type Parts = {
   canvas: HTMLCanvasElement; // fills the stage
@@ -79,6 +80,14 @@ const CROWD: [id: string, name: string, x: number, z: number][] = [
   ["blue-samurai", "otto", 2.2, -2.45],
   ["red-swordswoman", "suki", 3.05, -1.5],
 ];
+const HOST_CAST: [id: string, name: string, side: 1 | -1, height: number][] = [
+  ["crimson-warlord", "juno", -1, 2.45],
+  ["shuten-oni", "kai", 1, 2.6],
+];
+const GUEST_CAST: [id: string, name: string, side: 1 | -1, height: number][] = [
+  ["twin-blade", "dax", -1, 2.2],
+  ["red-swordswoman", "suki", 1, 2.2],
+];
 const LOOTERS = [2, 5, 0, 3, 1, 4]; // the order the crowd types !loot
 const RAIDERS = 40,
   RAID_LOOKS =
@@ -88,9 +97,6 @@ const RAIDERS = 40,
 const BLOW = 1.5, // seconds one blow takes, and when in it the hit lands
   HIT = 0.62;
 
-/** Lets the page answer a scroll or a tap between two heavy steps of the build. */
-const breathe = () => new Promise<void>((go) => setTimeout(go));
-
 /** Loads the art, builds the arena and starts it. Rejects without WebGL or when a picture can't load. */
 export async function startScene(parts: Parts): Promise<Scene> {
   const { canvas, tags, progress, copyEnd, copyLeft, calm, onFail } = parts,
@@ -98,13 +104,19 @@ export async function startScene(parts: Parts): Promise<Scene> {
     onboarding = mode === "onboarding",
     small = matchMedia("(max-width: 760px)").matches,
     shadows = !small;
-  // the art first: without it there is no arena to set up
-  const ids = new Set([...Object.keys(ATTACKS), ...CROWD.map(([id]) => id), ...RAID_LOOKS]),
-    idle = new Map<string, HTMLImageElement>(),
+  // the art first: without it there is no arena to set up. Only scene 0's hosts (and, for reduced motion's one still,
+  // their attack poses) load before the first drawing; the rest follows it.
+  const idle = new Map<string, HTMLImageElement>(),
     sheets = new Map<string, HTMLImageElement>();
   await Promise.all([
-    ...[...ids].map(async (id) => idle.set(id, await loadImage(`/assets/idle/${id}.png`))),
-    ...Object.entries(ATTACKS).map(async ([id, { url }]) => sheets.set(id, await loadImage(url))),
+    ...HOST_CAST.map(async ([id]) => idle.set(id, await loadImage(`/assets/idle/${id}.png`))),
+    ...(calm
+      ? HOST_CAST.map(async ([id]) => {
+          const sheet = ATTACKS[id];
+          if (!sheet) throw new Error("no attack sheet for " + id);
+          sheets.set(id, await loadImage(sheet.url));
+        })
+      : []),
   ]);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
@@ -156,10 +168,17 @@ export async function startScene(parts: Parts): Promise<Scene> {
   for (const pass of [new RenderPass(scene, camera), bloom, new OutputPass(), film]) composer.addPass(pass);
 
   // ---- the cast
+  const done = new Set<string>(),
+    units = castUnits(
+      HOST_CAST.map(([id]) => id),
+      GUEST_CAST.map(([id]) => id),
+      CROWD.map(([id]) => id),
+      RAID_LOOKS,
+    );
   /** A sprite as cubes: rows is about how many cubes tall, size overrides the cube's edge. */
   function body(id: string, height: number, rows: number, layers: number, o: { attack?: boolean; size?: number } = {}) {
-    const image = (o.attack ? sheets : idle).get(id)!, // loaded above
-      cell: SpriteFrame = o.attack ? ATTACKS[id]!.cell : { x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight };
+    const image = (o.attack ? sheets : idle).get(id)!, // built only after its picture has loaded
+      cell: SpriteFrame = o.attack ? ATTACKS[id]!.cell : { x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight }; // ATTACKS holds every attack id
     // the sheets leave empty space around a character: measure it without that
     const tight = spriteBox(image, cell) ?? cell,
       step = o.size ? 1 : Math.max(1, Math.round(tight.h / rows)),
@@ -175,7 +194,7 @@ export async function startScene(parts: Parts): Promise<Scene> {
   type Lead = {
     side: 1 | -1;
     idle: VoxelFighter;
-    attack: VoxelFighter;
+    attack: VoxelFighter | null; // the attack pose is built after the first frame
     root: THREE.Group;
     label: HTMLElement;
     x: number; // where it stands, before a blow pushes it
@@ -186,78 +205,117 @@ export async function startScene(parts: Parts): Promise<Scene> {
     down: boolean;
     hopAt: number;
   };
-  async function lead(id: string, name: string, side: 1 | -1, height: number): Promise<Lead> {
-    const standing = body(id, height, 90, 7);
-    await breathe();
-    const attack = body(id, height, 90, 7, { attack: true, size: standing.size }),
+  const leadById = new Map<string, Lead>();
+  function makeLead(id: string, name: string, side: 1 | -1, height: number): Lead {
+    const standing = body(id, height, 90, 7),
       root = new THREE.Group();
-    await breathe();
-    attack.update(1);
-    attack.group.visible = false;
-    root.add(standing.group, attack.group);
+    root.add(standing.group);
     root.scale.x = -side;
     root.position.x = side * 1.45;
     root.visible = onboarding;
     scene.add(root);
     const label = makeTag(tags, name, true);
-    const place = { x: root.position.x, z: 0 };
-    return {
+    const made: Lead = {
       side,
       idle: standing,
-      attack,
+      attack: null,
       root,
       label,
-      ...place,
+      x: root.position.x,
+      z: 0,
       hp: 100,
       shown: 100,
       built: onboarding ? 1 : 0,
       down: false,
       hopAt: -9,
     };
+    leadById.set(id, made);
+    return made;
   }
-  const hosts: [Lead, Lead] = [
-      await lead("crimson-warlord", "juno", -1, 2.45),
-      await lead("shuten-oni", "kai", 1, 2.6),
-    ],
-    guests: [Lead, Lead] = [await lead("twin-blade", "dax", -1, 2.2), await lead("red-swordswoman", "suki", 1, 2.2)],
-    everyone = [...hosts, ...guests];
-  let leads = hosts;
-  const crowd: { f: VoxelFighter; x: number; z: number; i: number; label: HTMLElement; hopAt: number }[] = [];
-  for (const [i, [id, name, x, z]] of CROWD.entries()) {
-    const f = body(id, 1.45, 48, 5);
-    f.group.position.set(x, 0, z);
-    f.group.rotation.y = -x * 0.13;
-    if (x > 0) f.group.scale.x = -1;
-    scene.add(f.group);
-    crowd.push({ f, x, z, i, label: makeTag(tags, name), hopAt: -9 });
-    await breathe();
+  function addAttack(id: string, lead: Lead) {
+    const attack = body(id, 0, 90, 7, { attack: true, size: lead.idle.size });
+    attack.update(1);
+    attack.group.visible = false;
+    lead.root.add(attack.group);
+    lead.attack = attack;
   }
-  // raiders share one set of cubes per look, so 40 of them stay cheap
-  const looks = RAID_LOOKS.map((id) => {
-    const f = body(id, 1.05, 30, 4);
-    f.update(1);
-    return f.mesh;
-  });
-  const raiders = Array.from({ length: RAIDERS }, (_, i) => {
-    const look = looks[i % looks.length]!, // in range
-      mesh = new THREE.InstancedMesh(look.geometry, look.material, 1);
-    mesh.instanceMatrix = look.instanceMatrix;
-    mesh.instanceColor = look.instanceColor;
-    mesh.count = look.count;
-    mesh.frustumCulled = false;
-    mesh.castShadow = shadows;
-    // a sunflower spread fills the round floor evenly
-    const angle = i * 2.39996,
-      r = 0.55 + 2.55 * Math.sqrt((i + 0.5) / RAIDERS),
-      group = new THREE.Group();
-    group.add(mesh);
-    group.position.set(Math.cos(angle) * r, 0, Math.sin(angle) * r * 0.95 + 0.1);
-    group.rotation.y = between(-0.35, 0.35);
-    group.visible = false;
-    scene.add(group);
-    const delay = 0.8 + i * 0.075 + between(0, 0.12);
-    return { group, delay, landed: false, face: i % 2 ? -1 : 1, seed: between(0, 6) };
-  });
+  const hostList = HOST_CAST.map(([id, name, side, height]) => makeLead(id, name, side, height));
+  const [host0, host1] = hostList;
+  if (!host0 || !host1) throw new Error("the start scene needs two hosts");
+  const hosts: [Lead, Lead] = [host0, host1],
+    guestList: Lead[] = [],
+    everyone: Lead[] = [...hosts];
+  let guests: [Lead, Lead] | null = null;
+  if (calm)
+    for (const [id] of HOST_CAST) {
+      const host = leadById.get(id);
+      if (host) addAttack(id, host);
+      done.add("attack:" + id);
+    }
+  type Crowd = { f: VoxelFighter; x: number; z: number; i: number; label: HTMLElement; hopAt: number };
+  type Raider = { group: THREE.Group; delay: number; landed: boolean; face: number; seed: number };
+  const crowd: Crowd[] = [],
+    raiders: Raider[] = [],
+    looks: THREE.InstancedMesh[] = [];
+  let builtLooks = 0,
+    leads: [Lead, Lead] = hosts;
+  const builders = new Map<string, () => void>();
+  for (const [id] of HOST_CAST)
+    builders.set("attack:" + id, () => {
+      const lead = leadById.get(id);
+      if (lead) addAttack(id, lead);
+    });
+  for (const [id, name, side, height] of GUEST_CAST) {
+    builders.set("guest:" + id, () => {
+      const lead = makeLead(id, name, side, height);
+      guestList.push(lead);
+      everyone.push(lead);
+      const [first, second] = guestList;
+      if (guestList.length === GUEST_CAST.length && first && second) guests = [first, second];
+    });
+    builders.set("attack:" + id, () => {
+      const lead = leadById.get(id);
+      if (lead) addAttack(id, lead);
+    });
+  }
+  for (const [i, [id, name, x, z]] of CROWD.entries())
+    builders.set("crowd:" + id, () => {
+      const f = body(id, 1.45, 48, 5);
+      f.group.position.set(x, 0, z);
+      f.group.rotation.y = -x * 0.13;
+      if (x > 0) f.group.scale.x = -1;
+      scene.add(f.group);
+      crowd.push({ f, x, z, i, label: makeTag(tags, name), hopAt: -9 });
+    });
+  for (const [lookIndex, id] of RAID_LOOKS.entries())
+    builders.set("raid:" + id, () => {
+      const f = body(id, 1.05, 30, 4);
+      f.update(1);
+      looks[lookIndex] = f.mesh;
+      if (++builtLooks < RAID_LOOKS.length) return;
+      // raiders share one set of cubes per look, so 40 of them stay cheap; built in index order so streaks line up
+      for (let i = 0; i < RAIDERS; i++) {
+        const look = looks[i % RAID_LOOKS.length];
+        if (!look) continue;
+        const mesh = new THREE.InstancedMesh(look.geometry, look.material, 1);
+        mesh.instanceMatrix = look.instanceMatrix;
+        mesh.instanceColor = look.instanceColor;
+        mesh.count = look.count;
+        mesh.frustumCulled = false;
+        mesh.castShadow = shadows;
+        // a sunflower spread fills the round floor evenly
+        const angle = i * 2.39996,
+          r = 0.55 + 2.55 * Math.sqrt((i + 0.5) / RAIDERS),
+          group = new THREE.Group();
+        group.add(mesh);
+        group.position.set(Math.cos(angle) * r, 0, Math.sin(angle) * r * 0.95 + 0.1);
+        group.rotation.y = between(-0.35, 0.35);
+        group.visible = false;
+        scene.add(group);
+        const delay = 0.8 + i * 0.075 + between(0, 0.12);
+        raiders[i] = { group, delay, landed: false, face: i % 2 ? -1 : 1, seed: between(0, 6) };
+      }
+    });
 
   // ---- the story
   let now = 0, // the arena's clock: it slows down for a hard hit
@@ -281,8 +339,9 @@ export async function startScene(parts: Parts): Promise<Scene> {
     waveAt = now;
   }
   function show(f: Lead, attacking: boolean) {
-    f.idle.group.visible = !attacking;
-    f.attack.group.visible = attacking;
+    const useAttack = attacking && Boolean(f.attack);
+    f.idle.group.visible = !useAttack;
+    if (f.attack) f.attack.group.visible = useAttack;
   }
   function newDuel(delay: number) {
     blows = planDuel();
@@ -304,7 +363,7 @@ export async function startScene(parts: Parts): Promise<Scene> {
     beat = next;
     beatAt = now;
     chestStep = 0;
-    leads = onboarding ? hosts : beat === GUESTS ? guests : hosts;
+    leads = onboarding ? hosts : beat === GUESTS && guests ? guests : hosts;
     for (const f of everyone)
       if (!leads.includes(f)) {
         f.root.visible = false;
@@ -316,6 +375,7 @@ export async function startScene(parts: Parts): Promise<Scene> {
     newDuel(beat === LOOT || beat === RAID ? 1.6 : 2);
     if (beat === GUESTS) makeFloat(tags, floats, now, "!fight @suki", -1.45, 3.3, 0, "say");
     for (const r of raiders) {
+      if (!r) continue; // raiders are built in the background, some slots may still be empty
       const { x, z } = r.group.position;
       r.landed = false;
       if (beat !== RAID && r.group.visible) cubes.burst(x, 0.5, z, 5, 1.6, [0xe0b45a, 0x7a4620]);
@@ -493,7 +553,7 @@ export async function startScene(parts: Parts): Promise<Scene> {
     const cheering = overAt > 0 && now - overAt < 2.6;
     for (const c of crowd) {
       const hop = now - c.hopAt,
-        fighting = beat === GUESTS && guests.some((g) => g.label.textContent === c.label.textContent);
+        fighting = beat === GUESTS && Boolean(guests?.some((g) => g.label.textContent === c.label.textContent));
       c.f.group.visible = !fighting; // dax and suki are in the ring
       if (draw) c.f.update(range(now, 1 + c.i * 0.12, 2.6 + c.i * 0.12));
       c.f.group.position.y =
@@ -673,13 +733,15 @@ export async function startScene(parts: Parts): Promise<Scene> {
 
   let stopped = false,
     seen = true,
-    last = 0;
+    last = 0,
+    cancelCast = () => {};
   const pace = pacer();
   const quit = new AbortController(),
     { signal } = quit;
   function stop() {
     if (stopped) return;
     stopped = true;
+    cancelCast();
     quit.abort();
     sizes.disconnect();
     sight.disconnect();
@@ -702,6 +764,114 @@ export async function startScene(parts: Parts): Promise<Scene> {
       fail();
     }
   }
+  // The rest of the cast loads and builds after the first drawing: pictures in parallel, bodies one per idle slice.
+  function unitImage(unit: CastUnit) {
+    const at = unit.key.indexOf(":"),
+      kind = unit.key.slice(0, at),
+      id = unit.key.slice(at + 1);
+    if (kind === "attack") {
+      const sheet = ATTACKS[id];
+      if (!sheet) throw new Error("no attack sheet for " + id);
+      return { map: sheets, id, url: sheet.url };
+    }
+    return { map: idle, id, url: `/assets/idle/${id}.png` };
+  }
+  const imageReady = (unit: CastUnit) => {
+    const { map, id } = unitImage(unit);
+    return map.has(id);
+  };
+  const targetScene = () => Math.round(clamp(progress() / 4) * 4);
+  const castReady = (scene: number) => missingCast(units, done, scene).length === 0;
+  function runUnit(unit: CastUnit) {
+    const build = builders.get(unit.key);
+    if (!build) return false;
+    build();
+    done.add(unit.key);
+    return true;
+  }
+  let pumpQueued = false,
+    cancelIdle: (() => void) | null = null,
+    calmPending = false;
+  function schedulePump(urgent = false) {
+    if (stopped || pumpQueued || done.size >= units.length) return;
+    pumpQueued = true;
+    let idleId: number | undefined,
+      timerId: number | undefined,
+      finished = false;
+    const run = () => {
+      if (finished) return;
+      finished = true;
+      if (idleId !== undefined) cancelIdleCallback(idleId);
+      clearTimeout(timerId);
+      pumpQueued = false;
+      cancelIdle = null;
+      pump();
+    };
+    if (!urgent && typeof requestIdleCallback === "function") idleId = requestIdleCallback(run, { timeout: 100 });
+    // the timer keeps the build moving when the page is busy enough that idle callbacks never run
+    timerId = setTimeout(run, urgent ? 0 : 50);
+    cancelIdle = () => {
+      finished = true;
+      if (idleId !== undefined) cancelIdleCallback(idleId);
+      clearTimeout(timerId);
+      pumpQueued = false;
+    };
+  }
+  function pump() {
+    if (stopped) return;
+    const unit = nextCastUnit(units, done, progress(), imageReady);
+    let built = false;
+    if (unit) {
+      try {
+        built = runUnit(unit);
+      } catch (error) {
+        reportError(error);
+        fail();
+        return;
+      }
+      if (stopped) return;
+    }
+    if (calmPending) {
+      const scene = targetScene();
+      if (scene === beat) calmPending = false;
+      else if (castReady(scene)) {
+        calmPending = false;
+        safely(() => still());
+      }
+    }
+    if (built) schedulePump();
+  }
+  cancelCast = () => {
+    cancelIdle?.();
+    cancelIdle = null;
+    pumpQueued = false;
+  };
+  function startRest() {
+    if (stopped) return;
+    for (const unit of units) {
+      if (done.has(unit.key)) continue;
+      let target: ReturnType<typeof unitImage>;
+      try {
+        target = unitImage(unit);
+      } catch (error) {
+        reportError(error);
+        fail();
+        return;
+      }
+      if (target.map.has(target.id)) continue;
+      loadImage(target.url).then(
+        (img) => {
+          if (stopped) return;
+          target.map.set(target.id, img);
+          schedulePump();
+        },
+        () => {
+          if (!stopped) fail();
+        },
+      );
+    }
+    schedulePump();
+  }
   const sizes = new ResizeObserver(() =>
       safely(() => {
         resize();
@@ -715,7 +885,19 @@ export async function startScene(parts: Parts): Promise<Scene> {
   canvas.addEventListener("webglcontextlost", fail, { signal });
   document.addEventListener("visibilitychange", () => (last = 0), { signal });
   if (calm)
-    addEventListener("scroll", () => Math.round(progress()) !== beat && safely(still), { signal, passive: true });
+    addEventListener(
+      "scroll",
+      () => {
+        const scene = targetScene();
+        if (scene === beat) return;
+        if (castReady(scene)) safely(() => still());
+        else {
+          calmPending = true;
+          schedulePump(true);
+        }
+      },
+      { signal, passive: true },
+    );
   else
     addEventListener(
       "pointermove",
@@ -730,6 +912,11 @@ export async function startScene(parts: Parts): Promise<Scene> {
     if (stopped) return;
     requestAnimationFrame(loop);
     if (!seen || document.hidden) return;
+    if (!castReady(targetScene())) {
+      last = time;
+      schedulePump();
+      return; // never draw a scene whose cast is still missing
+    }
     const gap = last ? time - last : 16;
     const next = last ? pace(gap, now > 3.5) : quality;
     last = time;
@@ -738,15 +925,20 @@ export async function startScene(parts: Parts): Promise<Scene> {
     if (next === quality) return;
     setQuality(next);
   }
-  safely(() => {
-    resize();
-    if (calm) still();
-    else step(0.001);
-  });
+  if (calm && !castReady(targetScene())) {
+    safely(resize);
+    calmPending = true;
+  } else
+    safely(() => {
+      resize();
+      if (calm) still();
+      else step(0.001);
+    });
   if (stopped) throw new Error("the arena could not draw");
   sizes.observe(canvas);
   sight.observe(canvas);
   if (!calm) requestAnimationFrame(loop);
+  startRest();
 
   const call = (name: string) => setTagText(hosts[0].label, name);
   let lightAt: arena3d.LightLevel = initialLight ?? 0;
