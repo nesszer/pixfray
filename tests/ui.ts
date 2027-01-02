@@ -7896,6 +7896,96 @@ try {
       assert.equal(c.mid.rivalsLeaving, 1, "cycle " + c.i + " swapped the look with a rival walking off");
     }
   });
+  // The 3D stage reuses a built body or pet while its own key is unchanged, revives a look switched back during its
+  // leave animation, and caps retired parts at four.
+  await withPage(slow(45, sizes[0]), async (page) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await page.goto(base + fighterPage);
+    await page.waitForTimeout(1500);
+    const run = await page.evaluate(async () => {
+      // the path is in a variable: TypeScript cannot resolve a browser-served module path
+      const modulePath = "/src/fighter3d.ts";
+      const { createFighter3D } = await import(modulePath);
+      const body = (seed: number) => {
+        const c = document.createElement("canvas");
+        c.width = 32;
+        c.height = 48;
+        const g = c.getContext("2d")!; // a 2D context is always available in the browser
+        g.fillStyle = "hsl(" + seed * 60 + " 70% 50%)";
+        g.fillRect(4, 4, 24, 40);
+        return c;
+      };
+      const pet = (seed: number) => {
+        const c = document.createElement("canvas");
+        c.width = 24;
+        c.height = 24;
+        const g = c.getContext("2d")!; // a 2D context is always available in the browser
+        g.fillStyle = "hsl(" + seed * 60 + " 60% 55%)";
+        g.fillRect(5, 7, 14, 12);
+        return c;
+      };
+      const mk = (key: string, bodyKey: string, petKeys: string[], bodySeed = 1) => ({
+        key,
+        bodyKey,
+        petKeys,
+        body: body(bodySeed),
+        frameH: 48,
+        pet: null,
+        petH: 0,
+        pets: petKeys.map((_, i) => ({ canvas: pet(i + bodySeed), frameH: 24, hover: false })),
+      });
+      const canvas = document.createElement("canvas");
+      canvas.style.cssText = "position: fixed; top: 0; left: 0; width: 160px; height: 160px";
+      document.body.appendChild(canvas);
+      const f = createFighter3D(canvas);
+      const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+      const frame = () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const g = () => f.memory().geometries;
+      await frame();
+      const gEmpty = g();
+      const A = mk("A", "b0", ["p0", "p1", "p2"]);
+      f.set(A);
+      await wait(1200);
+      await frame();
+      const gA = g();
+      f.set(mk("B", "b1", ["p0", "p1", "p2"], 2));
+      await frame();
+      const gB = g();
+      await wait(700);
+      await frame();
+      f.set(mk("C", "b1", ["q0", "p1", "p2"], 2));
+      await frame();
+      const gC = g();
+      await wait(700);
+      await frame();
+      const C = mk("C", "b1", ["q0", "p1", "p2"], 2);
+      f.set(mk("E", "e1", ["e0", "e1", "e2"], 5));
+      await frame();
+      const gE = g();
+      f.set(C); // back to C while its parts are still walking off
+      await frame();
+      const gBack = g();
+      const scattered = f.screen().kai;
+      await wait(1500);
+      await frame();
+      const settled = f.screen().kai;
+      for (let i = 0; i < 100; i++)
+        f.set(mk("S" + i, "sb" + i, ["sp" + i + "a", "sp" + i + "b", "sp" + i + "c"], 10 + i));
+      await wait(2000);
+      await frame();
+      const g100 = g();
+      canvas.remove();
+      return { gEmpty, gA, gB, gC, gE, gBack, scattered, settled, g100 };
+    });
+    assert.deepEqual(errors, [], "no page errors while parts are reused");
+    assert.equal(run.gB - run.gA, 1, "a body change builds only the body");
+    assert.ok(run.gC - run.gB <= 1, "a pet change builds only that pet");
+    assert.ok(run.gBack - run.gE <= 1, "switching back during the leave animation builds nothing");
+    assert.notDeepEqual(run.scattered, run.settled, "a reused body gathers in again");
+    assert.ok(run.g100 <= run.gEmpty + 8, "four retired parts plus the active body and pets stay");
+  });
   // With reduced motion the duel's result shows at once.
   await withPage(sizes[0], async (page) => {
     await page.emulateMedia({ reducedMotion: "reduce" });

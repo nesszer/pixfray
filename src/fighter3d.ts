@@ -8,6 +8,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { sampleSprite, VoxelFighter, type VoxelOptions } from "./intro/voxels.ts";
+import { PartCache } from "./part-cache.ts";
 import {
   addNightLights,
   bakeNightEnv,
@@ -26,9 +27,11 @@ const DUEL_X = 1.2; // the viewer's fighter stands at -DUEL_X and the rival at +
 const PAIR_SPAN = 4.6; // world width both fighters and their lunges need on screen: the camera pulls back on a narrow card to fit it
 const TURN_TO_FACE = 0.4; // radians each fighter turns toward the other in the duel stance (the home page's pose)
 
-// look: ui.ts composeLook() — the idle frame and the pets drawn flat, plus the key that names the whole look
+// look: ui.ts composeLook() — the idle frame and the pets drawn flat, plus keys for the whole look and each part
 export interface Look {
   key: string;
+  bodyKey?: string; // names just the body look, so a pet or hat change can keep the body
+  petKeys?: string[]; // names each pet slot's look
   body: HTMLCanvasElement;
   frameH: number;
   pet: HTMLCanvasElement | null; // the lead pet, for a caller that draws one (src/voxthumb.ts)
@@ -108,6 +111,8 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
   let fighter: VoxelFighter | null = null,
     pets: VoxelFighter[] = [],
     lookKey = "",
+    fighterKey = "",
+    petKeys: string[] = [],
     builtAt = 0,
     buildMs = 1100;
   let wokeAt = performance.now(),
@@ -132,7 +137,32 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
   }
   // a swapped-out look bursts apart while the new one gathers in through it, so the stage is never empty
   const OUT = 460,
-    leaving: { f: VoxelFighter; at: number; rival?: boolean }[] = [];
+    leaving: { f: VoxelFighter; at: number; key?: string; rival?: boolean }[] = [];
+  // Built parts kept to bring back on the next look; the oldest is disposed past this many, so memory stays capped.
+  const cache = new PartCache<VoxelFighter>(4);
+  // Keys include the role, pet slot and small-screen size because the cubes built depend on each.
+  const partKey = (role: string, key: string, small: boolean) => role + ":" + key + (small ? ":s" : ":l");
+  // A reused part starts over: gather in from scattered cubes as a freshly built one does, with no old cursor or damage.
+  function restart(f: VoxelFighter) {
+    f.pointer = null;
+    f.settling = false;
+    f.hurt = 0;
+    f.hurtDone = 0;
+    f.hurtAt.x = 0;
+    f.hurtAt.y = 0;
+    f.group.position.set(0, 0, 0);
+    f.group.rotation.z = 0;
+    f.update(0, true);
+  }
+  function take(key: string): VoxelFighter | null {
+    const f = cache.get(key) ?? null;
+    if (f) restart(f);
+    return f;
+  }
+  function keep(f: VoxelFighter, key: string) {
+    f.group.removeFromParent();
+    cache.put(key, f);
+  }
 
   function set(look: Look | null | undefined) {
     if (!look || look.key === lookKey) return;
@@ -141,27 +171,56 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     // a rival still walking off keeps its exit: a look swapped in mid-exit must not make it vanish
     for (const l of leaving.splice(0))
       if (l.rival) leaving.push(l);
+      else if (l.key) keep(l.f, l.key);
       else l.f.dispose();
-    const gone = [fighter, ...pets];
-    if (reduced || first) for (const f of gone) f?.dispose();
-    else for (const f of gone) if (f) leaving.push({ f, at: performance.now() });
     const small = innerWidth < 700;
-    fighter = voxels(look.body, look.frameH, HEIGHT, small ? 40 : 52, { layers: 14, seed: 3 });
-    if (fighter) table.add(fighter.group);
+    const bodyKey = partKey("b", look.bodyKey ?? look.key + ":b", small);
+    if (fighter && fighterKey === bodyKey) {
+      restart(fighter);
+    } else {
+      const old = fighter;
+      if (old) {
+        if (first) old.dispose();
+        else if (reduced) keep(old, fighterKey);
+        else leaving.push({ f: old, at: performance.now(), key: fighterKey });
+      }
+      fighter = take(bodyKey) ?? voxels(look.body, look.frameH, HEIGHT, small ? 40 : 52, { layers: 14, seed: 3 });
+      fighterKey = bodyKey;
+      if (fighter && !fighter.group.parent) table.add(fighter.group);
+    }
     // the pack in slot order; a pet that fails to build leaves its own slot empty rather than shifting the line
     const pack = look.pets ?? (look.pet ? [{ canvas: look.pet, frameH: look.petH, hover: false }] : []);
+    const oldPets = pets,
+      oldKeys = petKeys,
+      used = new Set<VoxelFighter>();
     pets = [];
+    petKeys = [];
     pack.slice(0, PET_PLACES.length).forEach((p, i) => {
       const place = PET_PLACES[i]!; // i is inside the slice above
-      const v = voxels(p.canvas, p.frameH, HEIGHT * place.height, small ? place.rowsSmall : place.rowsWide, {
-        layers: 6,
-        seed: place.seed,
-      });
+      const key = partKey("p" + i, look.petKeys?.[i] ?? look.key + ":p" + i, small);
+      let v = oldPets.find((o, oi) => oldKeys[oi] === key && !used.has(o)) ?? null;
+      if (v) {
+        used.add(v);
+        restart(v);
+      } else v = take(key);
+      if (!v)
+        v = voxels(p.canvas, p.frameH, HEIGHT * place.height, small ? place.rowsSmall : place.rowsWide, {
+          layers: 6,
+          seed: place.seed,
+        });
       if (!v) return;
       v.group.position.set(place.x, p.hover ? PET_HOVER_Y : 0, place.z);
+      if (!v.group.parent) table.add(v.group);
       pets.push(v);
-      table.add(v.group);
+      petKeys.push(key);
     });
+    for (let oi = 0; oi < oldPets.length; oi++) {
+      const o = oldPets[oi]!; // oi is inside oldPets
+      if (used.has(o)) continue;
+      const key = oldKeys[oi] ?? "";
+      if (reduced) keep(o, key);
+      else leaving.push({ f: o, at: performance.now(), key });
+    }
     builtAt = reduced ? -1e9 : performance.now();
     buildMs = leaving.some((l) => !l.rival) ? 750 : 1100;
     dirty = true;
@@ -343,8 +402,9 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
       const l = leaving[i]!, // in range: i counts down from leaving.length - 1
         k = (now - l.at) / OUT;
       if (k >= 1) {
-        l.f.dispose();
         leaving.splice(i, 1);
+        if (l.key) keep(l.f, l.key);
+        else l.f.dispose();
       } else {
         l.f.pointer = null;
         l.f.update(1 - k);

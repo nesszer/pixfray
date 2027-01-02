@@ -6,6 +6,7 @@ import { petSpotLayout, resolvePetSpots, type PetSpotPlacement } from "./served/
 import { api, errorText } from "./api.ts";
 import { webHref } from "./safe-href.ts";
 import type { Frame } from "./served/pixels.ts";
+import { lookKeys } from "./look-key.ts";
 // The pages' HTML names the default channel (%SITE_CHANNEL%, vite.config.ts); applyChannel swaps it for the current one.
 const TEMPLATE_CHANNEL = site.defaultChannel;
 const raw = new URLSearchParams(location.search).get("channel");
@@ -550,25 +551,14 @@ export function composeLook(
   body.height = frame.h;
   if (!drawFrame(body, entry, frame, hat, looks)) return null;
   const drawn = pets ? bring.map((p) => petPicture(p, looks.petColor)) : []; // no pets.js, no pet pictures
+  const have = { hats: Boolean(hats), cosmetics: Boolean(cosmetics), pets: Boolean(pets) };
   return {
     body,
     frameH: frame.h * room(hat, looks),
     pet: drawn[0]?.canvas ?? null, // the lead, for the callers that draw one pet (src/voxthumb.ts)
     petH: PET_CANVAS.frameH,
     pets: drawn,
-    key: [
-      entry.id,
-      hat,
-      looks.recolor,
-      looks.accessory,
-      ...bring.flatMap((p) => [p.id, String(p.tier)]),
-      looks.petColor,
-      Boolean(hats),
-      Boolean(cosmetics),
-      Boolean(pets),
-      // an uploaded pet with no picture yet draws nothing: naming readiness lets the stage rebuild once it arrives
-      ...bring.map((p) => (p.url ? ready(p.url) !== null : true)),
-    ].join(":"),
+    ...lookKeys(entry, hat, looks, bring, have, (url) => ready(url) !== null),
   };
 }
 export function whenImage(url: string, fn: () => void) {
