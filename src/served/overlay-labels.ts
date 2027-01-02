@@ -49,6 +49,7 @@ export type PlaceInput = {
 
 export type PlaceResult = {
   placed: PlacedLabel[];
+  boxes: Box[];
   tagOrder: Record<string, number>;
   tagLower: Record<string, boolean>;
   nextTagOrder: number;
@@ -256,5 +257,46 @@ export function placeLabels(input: PlaceInput): PlaceResult {
     tagOrder[pl.id] = item && item.tagOrder > 0 ? item.tagOrder : next++;
     tagLower[pl.id] = Math.abs(pl.y - lowY) < 0.5;
   }
-  return { placed, tagOrder, tagLower, nextTagOrder: next };
+  return { placed, boxes: pass.records.flatMap((r) => r.boxes), tagOrder, tagLower, nextTagOrder: next };
+}
+
+/** Finds a free spot for a floating label (box halfW around x, y-22..y+4) avoiding every obstacle box. */
+export function findFloatSlot(
+  anchor: { x: number; y: number },
+  halfW: number,
+  obstacles: readonly Box[],
+  stageW: number,
+  stageH: number,
+  gap = 2,
+): { x: number; y: number } | null {
+  const span = halfW * 2;
+  const xs: number[] = [clampLabelX(anchor.x, span, stageW)];
+  for (const o of obstacles) {
+    xs.push(clampLabelX(o.hi + halfW + gap, span, stageW));
+    xs.push(clampLabelX(o.lo - halfW - gap, span, stageW));
+  }
+  const ys: number[] = [anchor.y];
+  for (const o of obstacles) {
+    ys.push(o.bottom + 22 + gap);
+    ys.push(o.top - 4 - gap);
+  }
+  const seen = new Set<string>();
+  const candidates: { x: number; y: number; cost: number; dx: number }[] = [];
+  for (const x of xs)
+    for (const y of ys) {
+      if (y < 28 || y + 4 > stageH) continue;
+      const key = x + "," + y;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const dx = Math.abs(x - anchor.x);
+      const dy = Math.abs(y - anchor.y);
+      candidates.push({ x, y, cost: 1.5 * dx + dy, dx });
+    }
+  candidates.sort((a, b) => a.cost - b.cost || a.dx - b.dx || a.y - b.y || a.x - b.x);
+  for (const c of candidates) {
+    const box: Box = { lo: c.x - halfW, hi: c.x + halfW, top: c.y - 22, bottom: c.y + 4 };
+    if (obstacles.some((o) => touches(box, o))) continue;
+    return { x: c.x, y: c.y };
+  }
+  return null;
 }

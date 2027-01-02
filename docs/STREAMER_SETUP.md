@@ -133,7 +133,7 @@ asks. OBS adds a Browser Source named PixFray overlay at 1920 × 1080. The link 
 reads and takes off the URL.
 
 To add it by hand, or from a phone or tablet (no tile there), click **Copy link**. In OBS add a Browser Source, paste
-the link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible".
+the link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible". Smaller Browser Source sizes also work: the chat boss's name, health bar, damage numbers and win or escape lines fit inside the source without overlapping.
 On the channel's broadcaster or site-owner page, **Copy link** gives the short `/o/<channel>/<key>` address (the key
 lets your OBS overlay take one of the 8 protected overlay slots). A moderator's page gives the plain `/o/<channel>`
 address, and existing `/overlay` and `/overlay.html` links keep working as ordinary sockets.

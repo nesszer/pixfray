@@ -17,7 +17,7 @@ import type { Player, Span } from "./overlay-stage.ts";
 import { dot } from "./pixels.ts";
 import { setFont, textWidth } from "./overlay-frame.ts";
 import { clampLabelX } from "./crown.ts";
-import { overlaps } from "./overlay-labels.ts";
+import { findFloatSlot, overlaps } from "./overlay-labels.ts";
 import type { Box } from "./overlay-labels.ts";
 import { bossLayers, bossSoundStyle } from "./boss-sound-styles.ts";
 import type { BossSoundKind } from "./overlay-boss-sounds.ts";
@@ -126,6 +126,16 @@ export function pushZoom(clock: number) {
   if (t < PUSH_IN + PUSH_HOLD + PUSH_OUT) return 1 + PUSH * (1 - ease((t - PUSH_IN - PUSH_HOLD) / PUSH_OUT));
   push = null;
   return 1;
+}
+/** Converts a screen-space box into the pre-zoom coordinates drawFloatTexts works in while a push-in is active. */
+export function unzoomBox(box: Box, at: { x: number; y: number }, zoom: number): Box {
+  if (zoom === 1) return box;
+  return {
+    lo: at.x + (box.lo - at.x) / zoom,
+    hi: at.x + (box.hi - at.x) / zoom,
+    top: at.y + (box.top - at.y) / zoom,
+    bottom: at.y + (box.bottom - at.y) / zoom,
+  };
 }
 export function floatText(p: Player | null, text: string, color: string, life = 1200, now = Date.now()) {
   if (p) p.floatText = { text, color, life, until: now + life };
@@ -495,14 +505,19 @@ export function drawFloatTexts(
   bubbles: Box[],
   now: number,
   resultBox: Box | null = null,
+  avoid: { names?: Box[]; bossParts?: Box[] } = {},
 ) {
   const placed: Box[] = [];
+  const touches = (a: Box, b: Box) => a.lo <= b.hi && a.hi >= b.lo && a.top <= b.bottom && a.bottom >= b.top;
+  const ordered = items.some((it) => it.ft.slot)
+    ? [...items].sort((a, b) => Number(Boolean(b.ft.slot)) - Number(Boolean(a.ft.slot)))
+    : items;
   ctx.save();
   ctx.textAlign = "center";
   ctx.lineWidth = 4;
   ctx.lineJoin = "round";
   ctx.strokeStyle = "rgba(0,0,0,.85)";
-  for (const item of items) {
+  for (const item of ordered) {
     const ft = item.ft;
     const w = textWidth(ctx, FLOAT_FONT, ft.text);
     const t = 1 - (ft.until - now) / ft.life;
@@ -558,15 +573,47 @@ export function drawFloatTexts(
         let by = Math.max(28, healthTopY + 8 - t * 30);
         if (resultBox) by = Math.max(by, resultBox.bottom + 24);
         drawY = by;
-        placedBox = wholeBox(x, startBase);
+        placedBox = { lo: x - halfW, hi: x + halfW, top: drawY - 22, bottom: drawY + 4 };
       } else {
         let y = finalStart - t * 30;
-        if (resultBox && healthTopY === null && x + halfW > resultBox.lo && x - halfW < resultBox.hi) {
-          const floorBaseline = resultBox.bottom + 24;
-          if (baseStart >= floorBaseline) y = Math.max(y, floorBaseline);
+        const overBoss = Boolean(resultBox && x + halfW > resultBox.lo && x - halfW < resultBox.hi);
+        if (resultBox && overBoss) {
+          const boxTop = Math.max(28, y) - 22;
+          if (boxTop < resultBox.bottom && boxTop + 26 > resultBox.top) y = Math.max(y, resultBox.bottom + 24);
         }
         drawY = Math.max(28, y);
-        placedBox = normalBox;
+        placedBox =
+          overBoss && resultBox ? { lo: x - halfW, hi: x + halfW, top: drawY - 22, bottom: drawY + 4 } : normalBox;
+      }
+    }
+    const special = Boolean(resultBox && healthTopY === null);
+    if (special && resultBox) {
+      const bossParts = avoid.bossParts ?? [resultBox];
+      const obstacles: Box[] = [...placed, ...bars, ...bubbles, ...(avoid.names ?? []), ...bossParts];
+      const boxAt = (sx: number, sy: number): Box => ({ lo: sx - halfW, hi: sx + halfW, top: sy - 22, bottom: sy + 4 });
+      const free = (box: Box) =>
+        box.lo >= 0 &&
+        box.hi <= width &&
+        box.top >= 0 &&
+        box.bottom <= height &&
+        !obstacles.some((o) => touches(box, o));
+      if (ft.slot && free(boxAt(ft.slot.x, ft.slot.y))) {
+        x = ft.slot.x;
+        drawY = ft.slot.y;
+        placedBox = boxAt(x, drawY);
+      } else {
+        delete ft.slot;
+        if (free(placedBox)) {
+          ft.slot = { x, y: drawY };
+        } else {
+          const anchor = { x: clampLabelX(item.x, w, width), y: item.clearY - 6 };
+          const slot = findFloatSlot(anchor, halfW, obstacles, width, height, 2);
+          if (!slot) continue;
+          x = slot.x;
+          drawY = slot.y;
+          placedBox = boxAt(x, drawY);
+          ft.slot = slot;
+        }
       }
     }
     placed.push(placedBox);

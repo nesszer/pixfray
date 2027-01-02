@@ -14,7 +14,6 @@ import { drawGrid, opaqueBox } from "./pixels.ts";
 import {
   COIN_FLIGHT_MS,
   FLIGHT_MS,
-  NAME_ROW_H,
   NAME_ROW_LIFE_MS,
   NUMBER_LIFE_MS,
   POP_MS,
@@ -35,8 +34,21 @@ import {
   bossScale,
   clamp01,
   frac,
-  numberBaseY,
 } from "./overlay-boss-rules.ts";
+import {
+  NUMBER_COLUMN_W,
+  WIN_SUB_FONT,
+  WIN_TITLE_FONT,
+  compactStage,
+  fontOf,
+  signBar,
+  signPk,
+  sideLayout,
+  timeoutLayout,
+  winLayout,
+} from "./overlay-boss-layout.ts";
+import type { WinTextView, TimeoutTextView } from "./overlay-boss-layout.ts";
+export type { WinTextView, TimeoutTextView } from "./overlay-boss-layout.ts";
 import {
   BOSS_CAPS,
   FLOOR_Y,
@@ -265,39 +277,32 @@ export function drawTomato(x: number, y: number, turn: number, cell: number) {
   ctx.restore();
 }
 
-const BOSS_NUMBER_FONT = "800 30px system-ui, sans-serif";
-const NUMBER_ROW_H = 34;
-const NUMBER_COLUMN_W = 190; // the widest batch, such as "20 hits -400"
-const signPk = () => {
-  const k = Math.max(0.8, Math.min(1.3, size / 60));
-  return (n: number) => Math.round(n * k);
-};
-/** The boss's health bar over its head: drawSign, the damage numbers and the fighters' text all place by it. */
-function signBar(bx: number, bossTop: number) {
-  const pk = signPk();
-  const barW = pk(320);
-  const barH = pk(20);
-  const cx = Math.max(16 + barW / 2, Math.min(width - 16 - barW / 2, bx));
-  const left = Math.round(cx - barW / 2);
-  const bottom = bossTop - pk(18);
-  return { left, barW, barH, top: bottom - barH, bottom };
-}
-/** Where a damage number sits: its own column left of the boss's health bar, one row per number, never on a fighter. */
-function numberSpot(slot: number) {
-  const m = layoutOf(boss!); // !: only called while a boss is up
-  const bar = signBar(bossPlaceX(m.cellW, m.scale, width), FLOOR_Y() - m.bodyH);
-  const base = numberBaseY(bar.bottom, FLOOR_Y(), size);
-  const rows = Math.max(1, Math.min(BOSS_CAPS.MAX_FLOAT_LABELS, Math.floor(base / NUMBER_ROW_H)));
-  return { right: bar.left - 14, y: base - (slot % rows) * NUMBER_ROW_H };
-}
-/** The box fighter text stays out of: the win banner, or the sign and its number column while the boss fights. */
+/** The box fighter text stays out of: the win banner, or the sign and its side texts while the boss fights. */
 export function bossTextBox(clock: number): Box | null {
   const b = boss;
   if (!b || b.phase !== "active") return bossResultBox(clock);
   if (b.fresh && clock < b.enteredAt + entranceFor(b.bossId).times.mainAt) return null; // from the landing, so "OOF!" keeps one place
   const m = layoutOf(b);
-  const pk = signPk();
-  const bar = signBar(bossPlaceX(m.cellW, m.scale, width), FLOOR_Y() - m.bodyH);
+  const pk = signPk(size);
+  const bx = bossPlaceX(m.cellW, m.scale, width);
+  const bar = signBar(bx, FLOOR_Y() - m.bodyH, width, size);
+  if (compactStage(width, height)) {
+    const side = sideLayout({
+      stageW: width,
+      stageH: height,
+      stageSize: size,
+      bar,
+      bx,
+      bodyW: m.bodyW,
+      floorY: FLOOR_Y(),
+      clock,
+      labels: bossLabels,
+      rows: bossNameRows,
+      overflow: b.overflow,
+      maxLabels: BOSS_CAPS.MAX_FLOAT_LABELS,
+    });
+    return { lo: 4, hi: bar.left + bar.barW + pk(8), top: 2, bottom: Math.max(side.bottom, bar.bottom) };
+  }
   return {
     lo: bar.left - 14 - NUMBER_COLUMN_W,
     hi: bar.left + bar.barW + pk(8),
@@ -306,27 +311,111 @@ export function bossTextBox(clock: number): Box | null {
   };
 }
 
-/** The boss win banner's box (both lines) for the whole win phase, or null when it is not showing. */
-export function bossResultBox(clock: number): Box | null {
-  void clock;
+/** The boss's real text boxes (sign and side texts separately on compact stages) for floating-text avoidance. */
+export function bossTextBoxes(clock: number): Box[] {
   const b = boss;
-  const top = b?.result?.top;
-  if (!b || b.phase !== "win" || !top) return null;
-  const title = `${b.name} is down`;
-  const sub = `Top hitter: ${top.name}, ${Math.round(top.damage)} damage`;
-  const titleW = textWidth(ctx, "900 44px system-ui, sans-serif", title);
-  const subW = textWidth(ctx, "800 26px system-ui, sans-serif", sub);
-  const maxW = Math.max(titleW, subW);
+  if (!b) return [];
+  if (b.phase !== "active") {
+    const box = bossResultBox(clock);
+    return box ? [box] : [];
+  }
+  if (b.fresh && clock < b.enteredAt + entranceFor(b.bossId).times.mainAt) return [];
   const m = layoutOf(b);
-  const centerX = bossPlaceX(m.cellW, m.scale, width);
-  const cx = Math.max(16 + maxW / 2, Math.min(width - 16 - maxW / 2, centerX));
-  const bossTop = FLOOR_Y() - m.bodyH;
-  return {
-    lo: cx - (maxW / 2 + 8),
-    hi: cx + (maxW / 2 + 8),
-    top: bossTop + 8 - 42,
-    bottom: bossTop + 8 + 36 + 10,
+  const pk = signPk(size);
+  const bx = bossPlaceX(m.cellW, m.scale, width);
+  const bar = signBar(bx, FLOOR_Y() - m.bodyH, width, size);
+  if (!compactStage(width, height)) {
+    const box = bossTextBox(clock);
+    return box ? [box] : [];
+  }
+  const side = sideLayout({
+    stageW: width,
+    stageH: height,
+    stageSize: size,
+    bar,
+    bx,
+    bodyW: m.bodyW,
+    floorY: FLOOR_Y(),
+    clock,
+    labels: bossLabels,
+    rows: bossNameRows,
+    overflow: b.overflow,
+    maxLabels: BOSS_CAPS.MAX_FLOAT_LABELS,
+  });
+  const outer = { lo: 4, hi: bar.left + bar.barW + pk(8), top: 2, bottom: Math.max(side.bottom, bar.bottom) };
+  const sideBox: Box = { lo: 4, hi: bar.left - 14 + 4, top: 2, bottom: side.bottom };
+  const room = 2 * Math.min(bar.cx - 8, width - 8 - bar.cx);
+  const hitAscent = Math.ceil(pk(48) * 0.75);
+  const signBottom = bar.hitBelow
+    ? Math.ceil(bar.bottom + 8 + hitAscent * 1.35 + 2 + pk(48) * 0.25 * 1.35) + pk(4)
+    : bar.bottom + pk(6);
+  const rawSign: Box = {
+    lo: Math.min(bar.left - pk(4), bar.cx - room / 2),
+    hi: Math.max(bar.left + bar.barW + pk(8), bar.cx + room / 2),
+    top: 2,
+    bottom: signBottom,
   };
+  const signBox: Box = {
+    lo: Math.max(outer.lo, rawSign.lo),
+    hi: Math.min(outer.hi, rawSign.hi),
+    top: outer.top,
+    bottom: Math.min(outer.bottom, rawSign.bottom),
+  };
+  return [sideBox, signBox];
+}
+
+/** The boss ending banner's box (both lines) while it shows: win or timeout. */
+export function bossResultBox(clock: number): Box | null {
+  const b = boss;
+  if (!b) return null;
+  const m = layoutOf(b);
+  const bossTop = FLOOR_Y() - m.bodyH;
+  const centerX = bossPlaceX(m.cellW, m.scale, width);
+  if (b.phase === "win") {
+    const top = b.result?.top;
+    if (!top) return null;
+    const lay = winLayout(
+      {
+        clock,
+        age: clock - b.endAt,
+        bossTop,
+        centerX,
+        name: b.name,
+        topName: top.name,
+        topDamage: top.damage,
+      },
+      width,
+    );
+    return {
+      lo: lay.cx - lay.half - 8,
+      hi: lay.cx + lay.half + 8,
+      top: Math.max(0, lay.top - 4),
+      bottom: Math.min(height, lay.bottom + 4),
+    };
+  }
+  if (b.phase === "timeout") {
+    const top = b.result?.top;
+    const lay = timeoutLayout(
+      {
+        clock,
+        age: clock - b.endAt,
+        bossTop,
+        centerX,
+        name: b.name,
+        timedOut: b.timedOut,
+        topName: top?.name ?? "",
+        topDamage: top?.damage ?? 0,
+      },
+      width,
+    );
+    return {
+      lo: lay.cx - lay.half - 8,
+      hi: lay.cx + lay.half + 8,
+      top: Math.max(0, lay.top - 4),
+      bottom: Math.min(height, lay.bottom + 4),
+    };
+  }
+  return null;
 }
 
 /** Tomatoes in flight, bossSplats, damage numbers, off-stage name rows and win bossCoins: over the fighters, under nameplates. */
@@ -376,32 +465,49 @@ export function drawBossThrows(clock: number) {
   ctx.textBaseline = "alphabetic";
   ctx.lineJoin = "round";
   ctx.strokeStyle = "rgba(0,0,0,.85)";
+  const bar = signBar(bossPlaceX(m.cellW, m.scale, width), FLOOR_Y() - m.bodyH, width, size);
+  const side = sideLayout({
+    stageW: width,
+    stageH: height,
+    stageSize: size,
+    bar,
+    bx,
+    bodyW: m.bodyW,
+    floorY: FLOOR_Y(),
+    clock,
+    labels: bossLabels,
+    rows: bossNameRows,
+    overflow: b.overflow,
+    maxLabels: BOSS_CAPS.MAX_FLOAT_LABELS,
+  });
+  const hideSide = compactStage(width, height)
+    ? b.phase !== "active"
+    : b.phase === "win" && clock - b.endAt >= WIN_THUD_MS;
   for (const l of bossLabels) {
+    if (hideSide) break;
     const age = clock - l.start;
     if (age < 0 || age >= NUMBER_LIFE_MS) continue;
     const alpha = age > NUMBER_LIFE_MS - 300 ? (NUMBER_LIFE_MS - age) / 300 : 1;
     ctx.save();
     ctx.globalAlpha *= alpha;
-    ctx.font = BOSS_NUMBER_FONT;
-    ctx.lineWidth = 5;
+    ctx.font = side.numberFont;
+    ctx.lineWidth = Math.max(3, Math.round(5 * (side.numberPx / 30)));
     ctx.textAlign = "right";
     ctx.fillStyle = l.color;
-    const spot = numberSpot(l.slot);
-    outlined(l.text, spot.right, spot.y - Math.round(6 * clamp01(age / 200)));
+    outlined(l.text, side.numberX(l.slot), side.numberY(l.slot) - Math.round(6 * clamp01(age / 200)));
     ctx.restore();
   }
-  const rightX = Math.round(bx - m.bodyW / 2 - 16);
-  const baseY = Math.round(FLOOR_Y() - size - 60);
-  ctx.font = "800 20px system-ui, sans-serif";
-  ctx.lineWidth = 4;
+  ctx.font = side.nameFont;
+  ctx.lineWidth = Math.max(3, Math.round(4 * (side.namePx / 20)));
   ctx.textAlign = "right";
   ctx.fillStyle = "#ffffff";
   for (const r of bossNameRows) {
+    if (hideSide) break;
     if (clock - r.start >= NAME_ROW_LIFE_MS) continue;
-    outlined(r.text, rightX, baseY - r.slot * NAME_ROW_H);
+    outlined(r.text, side.nameX(r.slot), side.nameY(r.slot));
   }
-  if (b.overflow && clock - b.overflow.start < NAME_ROW_LIFE_MS) {
-    outlined(`+${b.overflow.count} more`, rightX, baseY - MAX_NAME_ROWS * NAME_ROW_H);
+  if (!hideSide && b.overflow && clock - b.overflow.start < NAME_ROW_LIFE_MS) {
+    outlined(`+${b.overflow.count} more`, side.nameX(MAX_NAME_ROWS), side.nameY(MAX_NAME_ROWS));
   }
   ctx.restore();
   for (const c of bossCoins) {
@@ -435,9 +541,9 @@ export type SignView = {
 
 /** The boss's name, health bar, time left and "Type !hit", as outlined game text over it. */
 export function drawSign(v: SignView) {
-  const pk = signPk();
-  const { left, barW, barH, top: barTop } = signBar(v.bx, v.bossTop);
-  const cx = left + barW / 2;
+  const pk = signPk(size);
+  const bar = signBar(v.bx, v.bossTop, width, size);
+  const { left, barW, barH, top: barTop, cx, nameBaseline: baseline, namePx } = bar;
   const ratio = v.maxHp > 0 ? Math.min(1, Math.max(0, v.hp / v.maxHp)) : 0;
   const snap = (r: number) => Math.min(barW, Math.round((barW * r) / 4) * 4);
   const fillProgress = clamp01(v.fillProgress ?? 1);
@@ -469,25 +575,32 @@ export function drawSign(v: SignView) {
   ctx.strokeStyle = "rgba(255,255,255,.72)";
   ctx.lineWidth = 1;
   ctx.strokeRect(left + 0.5, barTop + 0.5, Math.max(0, barW - 1), Math.max(0, barH - 1));
-  const baseline = Math.round(v.bossTop - pk(48));
   ctx.strokeStyle = "rgba(0,0,0,.85)";
-  const nameFont = `800 ${pk(22)}px system-ui, sans-serif`;
-  ctx.font = nameFont;
-  ctx.lineWidth = pk(5);
-  ctx.fillStyle = "#ffffff";
-  ctx.textAlign = "left";
-  outlined(v.name, left, baseline, Math.max(1, barW - pk(64)));
   const secs = Math.max(0, Math.ceil((v.closesAt - v.clock) / 1000));
   const timeText = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   const lastTen = v.closesAt - v.clock <= 10_000;
-  ctx.font = lastTen ? `800 ${pk(28)}px system-ui, sans-serif` : nameFont;
+  const timeFont = lastTen ? fontOf(800, pk(28)) : fontOf(800, namePx);
+  const timeW = textWidth(ctx, timeFont, timeText);
+  const maxNameW = Math.max(1, Math.min(barW - pk(64), barW - timeW - pk(8)));
+  let drawNamePx = namePx;
+  const nameW = textWidth(ctx, fontOf(800, drawNamePx), v.name);
+  if (nameW > maxNameW) drawNamePx = Math.max(8, (drawNamePx * maxNameW) / nameW);
+  ctx.font = fontOf(800, drawNamePx);
+  ctx.lineWidth = pk(5);
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  outlined(v.name, left, baseline, maxNameW);
+  ctx.font = timeFont;
   ctx.fillStyle = lastTen ? "#fb923c" : "#ffffff";
   ctx.textAlign = "right";
   ctx.lineWidth = pk(5);
   outlined(timeText, left + barW, baseline);
-  const yHit = Math.round(v.bossTop - pk(84) + Math.sin(v.clock / 220) * 2);
-  const fontType = `800 ${pk(26)}px system-ui, sans-serif`;
-  const fontHit = `900 ${pk(48)}px system-ui, sans-serif`;
+  const hitAscent = Math.ceil(pk(48) * 0.75);
+  const yHit = bar.hitBelow
+    ? Math.round(bar.bottom + 8 + hitAscent * 1.35 + Math.sin(v.clock / 220))
+    : Math.round(v.bossTop - pk(84) + Math.sin(v.clock / 220) * 2);
+  const fontType = fontOf(800, pk(26));
+  const fontHit = fontOf(900, pk(48));
   ctx.textAlign = "left";
   ctx.font = fontType;
   const wType = ctx.measureText("Type ").width;
@@ -497,9 +610,11 @@ export function drawSign(v: SignView) {
   if (hitPopAge !== null) {
     const age = Math.max(0, hitPopAge);
     const t = Math.min(1, age / POP_MS);
-    const pop = 1 + 0.35 * (1 - t) * (1 - t) - 0.06 * Math.sin(Math.PI * t);
-    const alpha = Math.min(1, age / 80);
     const total = wType + wHit;
+    const rawPop = 1 + 0.35 * (1 - t) * (1 - t) - 0.06 * Math.sin(Math.PI * t);
+    const room = Math.max(1, 2 * Math.min(cx - 8, width - 8 - cx));
+    const pop = Math.min(rawPop, Math.max(1, room / Math.max(1, total)));
+    const alpha = Math.min(1, age / 80);
     ctx.save();
     ctx.globalAlpha *= alpha;
     ctx.translate(startX + total / 2, yHit);
@@ -527,90 +642,53 @@ export function drawSign(v: SignView) {
   ctx.restore();
 }
 
-export type WinTextView = {
-  clock: number;
-  age: number;
-  bossTop: number;
-  centerX: number;
-  name: string;
-  topName: string;
-  topDamage: number;
-};
-
 /** The win banner: "<name> is down" and the top hitter line, popping in and fading out. */
 export function drawWinText(v: WinTextView) {
-  const title = `${v.name} is down`;
-  const sub = `Top hitter: ${v.topName}, ${Math.round(v.topDamage)} damage`;
-  ctx.save();
-  const titleFont = "900 44px system-ui, sans-serif";
-  const subFont = "800 26px system-ui, sans-serif";
-  ctx.font = titleFont;
-  const titleW = ctx.measureText(title).width;
-  ctx.font = subFont;
-  const subW = ctx.measureText(sub).width;
-  const maxW = Math.max(titleW, subW);
-  const cx = Math.max(16 + maxW / 2, Math.min(width - 16 - maxW / 2, v.centerX));
+  const lay = winLayout(v, width);
   const textAge = v.age - 1160;
   const popT = Math.min(1, textAge / 220);
   const pop = 1 + 0.35 * (1 - popT) * (1 - popT) - 0.06 * Math.sin(Math.PI * popT);
   const fade = v.age > 4700 ? clamp01((5500 - v.age) / (5500 - 4700)) : 1;
+  const scale = pop * lay.fit;
+  ctx.save();
   ctx.globalAlpha *= Math.min(1, textAge / 80) * fade;
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
   ctx.lineJoin = "round";
   ctx.strokeStyle = "rgba(0,0,0,.85)";
-  ctx.translate(Math.round(cx), Math.round(v.bossTop + 8));
-  ctx.scale(pop, pop);
-  ctx.font = titleFont;
+  ctx.translate(Math.round(lay.cx), lay.y);
+  ctx.scale(scale, scale);
+  const maxW = Math.max(1, (width - 32) / Math.max(0.01, scale));
+  ctx.font = WIN_TITLE_FONT;
   ctx.lineWidth = 7;
   ctx.fillStyle = "#fde047";
-  outlined(title, 0, 0, Math.max(1, width - 32));
-  ctx.font = subFont;
+  outlined(lay.title, 0, 0, maxW);
+  ctx.font = WIN_SUB_FONT;
   ctx.lineWidth = 5;
   ctx.fillStyle = "#ffffff";
-  outlined(sub, 0, 36, Math.max(1, width - 32));
+  outlined(lay.sub, 0, 36, maxW);
   ctx.restore();
 }
 
-export type TimeoutTextView = {
-  clock: number;
-  age: number;
-  bossTop: number;
-  centerX: number;
-  name: string;
-  timedOut: boolean;
-  topName: string;
-  topDamage: number;
-};
-
 /** The timeout banner: "<name> got away" (or "got bored") and the top hitter line when someone hit. */
 export function drawTimeoutText(v: TimeoutTextView) {
-  const title = v.timedOut ? `${v.name} got away` : `${v.name} got bored`;
-  const sub = v.timedOut ? `Top hitter: ${v.topName}, ${Math.round(v.topDamage)} damage` : "";
-  ctx.save();
-  const titleFont = "900 40px system-ui, sans-serif";
-  const subFont = "800 24px system-ui, sans-serif";
-  ctx.font = titleFont;
-  const titleW = ctx.measureText(title).width;
-  ctx.font = subFont;
-  const subW = sub ? ctx.measureText(sub).width : 0;
-  const maxW = Math.max(titleW, subW);
-  const cx = Math.max(16 + maxW / 2, Math.min(width - 16 - maxW / 2, v.centerX));
+  const lay = timeoutLayout(v, width);
   const fade = v.age > 3400 ? clamp01((4000 - v.age) / (4000 - 3400)) : 1;
+  ctx.save();
   ctx.globalAlpha *= Math.min(1, v.age / 80) * fade;
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
   ctx.lineJoin = "round";
   ctx.strokeStyle = "rgba(0,0,0,.85)";
-  ctx.font = titleFont;
-  ctx.lineWidth = 7;
+  ctx.font = fontOf(900, 40 * lay.fit);
+  ctx.lineWidth = 7 * lay.fit;
   ctx.fillStyle = "#e2e8f0";
-  outlined(title, Math.round(cx), Math.round(v.bossTop + (sub ? -116 : -40)), Math.max(1, width - 32));
-  if (sub) {
-    ctx.font = subFont;
-    ctx.lineWidth = 5;
+  outlined(lay.title, Math.round(lay.cx), Math.round(lay.titleY), Math.max(1, width - 32));
+  if (lay.sub) {
+    ctx.font = fontOf(800, 24 * lay.fit);
+    ctx.lineWidth = 5 * lay.fit;
     ctx.fillStyle = "#ffffff";
-    outlined(sub, Math.round(cx), Math.round(v.bossTop - 80), Math.max(1, width - 32));
+    outlined(lay.sub, Math.round(lay.cx), Math.round(lay.subY), Math.max(1, width - 32));
   }
   ctx.restore();
 }

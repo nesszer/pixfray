@@ -105,6 +105,10 @@ export function drawBigName(input: BigNameInput) {
   const signLeft = Math.round(barCx - half);
   const signBaseline = Math.round(m.top - pk(48));
   const signFont = pk(22);
+  const maxScale = bossId === "frost-dragon" || bossId === "drop" ? 1.6 : bossId === "bronze-giant" ? 2 : 1;
+  const desiredGap = pk(40);
+  const baseGap = Math.max(pk(8), Math.min(desiredGap, m.top - 2 - pk(96) * 0.78 * maxScale));
+  const baseY = Math.round(m.top - baseGap);
   let bigFont = pk(96);
   ctx.save();
   ctx.textBaseline = "alphabetic";
@@ -113,6 +117,11 @@ export function drawBigName(input: BigNameInput) {
   ctx.font = fontOf(900, bigFont);
   while (bigFont > 8 && ctx.measureText(name).width > stageW * 0.5) {
     bigFont--;
+    ctx.font = fontOf(900, bigFont);
+  }
+  const fitHeight = Math.max(8, Math.floor((baseY - 2) / (0.78 * maxScale)));
+  if (bigFont > fitHeight) {
+    bigFont = fitHeight;
     ctx.font = fontOf(900, bigFont);
   }
   const textW = ctx.measureText(name).width;
@@ -140,7 +149,7 @@ export function drawBigName(input: BigNameInput) {
       if (age < 120) {
         clip = {
           top: 0,
-          bottom: Math.round(m.top - pk(40)) + Math.round(0.3 * bigFont),
+          bottom: Math.round(baseY) + Math.round(0.3 * bigFont),
         };
       }
       offY = (1 - t) * 1.3 * bigFont;
@@ -151,11 +160,11 @@ export function drawBigName(input: BigNameInput) {
     }
     const drawW = textW * scaleX;
     const centerX = Math.max(16 + drawW / 2, Math.min(stageW - 16 - drawW / 2, place));
-    const baseline = Math.round(m.top - pk(40) + offY);
+    const baseline = Math.round(baseY + offY);
     const drawHalf = (clipHalf: "upper" | "lower" | null, xOff = 0) => {
       ctx.save();
       if (clipHalf) {
-        const mid = Math.round(m.top - pk(40) - bigFont * 0.32);
+        const mid = Math.round(baseY - bigFont * 0.32);
         ctx.beginPath();
         if (clipHalf === "upper") ctx.rect(0, 0, stageW, mid);
         else ctx.rect(0, mid, stageW, Math.max(1, baseline + bigFont));
@@ -175,7 +184,7 @@ export function drawBigName(input: BigNameInput) {
     };
     // The oni's red cut is drawn under the letters from the first frame of the name, so only the gaps and ends show it.
     if (bossId === "shuten-oni" && switches.overlayFx) {
-      const midY = Math.round(m.top - pk(40) - bigFont * 0.32);
+      const midY = Math.round(baseY - bigFont * 0.32);
       const halfW = textW / 2 + pk(20);
       ctx.fillStyle = "#ef4444";
       ctx.fillRect(Math.round(centerX - halfW), midY, Math.round(halfW * 2), 2 * c);
@@ -207,7 +216,7 @@ export function drawBigName(input: BigNameInput) {
   const bigCenter = Math.max(16 + textW / 2, Math.min(stageW - 16 - textW / 2, place));
   const startLeft = bigCenter - textW / 2;
   const x = Math.round(startLeft + (signLeft - startLeft) * ease);
-  const baseline = Math.round(m.top - pk(40) + (signBaseline - (m.top - pk(40))) * ease);
+  const baseline = Math.round(baseY + (signBaseline - baseY) * ease);
   const weight = ease < 0.5 ? 900 : 800;
   const lineW = Math.max(1, Math.round(pk(12) + (pk(5) - pk(12)) * ease));
   ctx.textAlign = "left";

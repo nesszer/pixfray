@@ -142,7 +142,15 @@ export type Player = Record<CosmeticField, string> & {
   parry?: Span;
   whoosh?: Span;
   shake?: Span & { mag: number };
-  floatText?: { text: string; color: string; life: number; until: number; extraLift?: number; side?: 1 | -1 };
+  floatText?: {
+    text: string;
+    color: string;
+    life: number;
+    until: number;
+    extraLift?: number;
+    side?: 1 | -1;
+    slot?: { x: number; y: number };
+  };
   tagOrder?: number;
   tagLower?: boolean;
   winFx?: WinFx | null;

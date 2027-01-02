@@ -64,7 +64,7 @@ import {
 } from "./overlay-boss-strike.ts";
 import { drawSign, drawTimeoutText, drawWinText, layoutOf } from "./overlay-boss-paint.ts";
 import type { Metrics } from "./overlay-boss-paint.ts";
-export { bossResultBox, bossTextBox, drawBossBack, drawBossThrows } from "./overlay-boss-paint.ts";
+export { bossResultBox, bossTextBox, bossTextBoxes, drawBossBack, drawBossThrows } from "./overlay-boss-paint.ts";
 export { bossPlaceX, bossScale } from "./overlay-boss-rules.ts";
 
 export const FLOOR_Y = () => height - FLOOR;
@@ -283,6 +283,8 @@ function startTimeout(now: number, b: Boss, result: BossResult) {
   b.turned = false;
   throws.length = 0;
   labels.length = 0; // the "got away" line takes their place
+  nameRows.length = 0;
+  b.overflow = null;
   b.batch = null;
   if (result.pay > 0) {
     for (const id of result.paid) {
@@ -676,7 +678,6 @@ export function step(clock: number) {
   stepEntranceEffects(clock);
   if (boss?.overflow && clock - boss.overflow.start >= NAME_ROW_LIFE_MS) boss.overflow = null;
 }
-
 /** The whole-overlay slam jolt (fx on only): up first, then a small rebound, then zero. */
 export function bossStageJolt(clock: number) {
   return bossStageJoltFor(boss, clock) || strikeJolt(clock);
@@ -684,7 +685,7 @@ export function bossStageJolt(clock: number) {
 
 // ---------- drawing ----------
 /** The boss's sign (active) or its ending text (win, timeout): over the fighters and loot. */
-export function drawBossFront(clock: number) {
+export function drawBossFront(clock: number, includeEnding = true) {
   step(clock);
   const b = boss;
   if (!b) return;
@@ -734,9 +735,15 @@ export function drawBossFront(clock: number) {
     });
     return;
   }
+  if (includeEnding) drawBossEndText(clock);
+}
+/** The boss's win or timeout lines, drawn outside the knockout push-in zoom so the text never leaves the screen. */
+export function drawBossEndText(clock: number) {
+  const b = boss;
+  if (!b) return;
+  const m = layoutOf(b);
+  const top = b.result?.top;
   if (b.phase === "win") {
-    const m = layoutOf(b);
-    const top = b.result?.top;
     if (top && clock - b.endAt >= WIN_THUD_MS)
       drawWinText({
         clock,
@@ -748,8 +755,6 @@ export function drawBossFront(clock: number) {
         topDamage: top.damage,
       });
   } else if (b.phase === "timeout") {
-    const m = layoutOf(b);
-    const top = b.result?.top;
     drawTimeoutText({
       clock,
       age: clock - b.endAt,
