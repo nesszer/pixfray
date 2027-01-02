@@ -227,7 +227,7 @@ const GROUPS: {
   },
 ];
 // The overlay switches (src/served/switches.ts) are edited on the Control room tab (src/admin/arena.ts), not in this
-// form, but their saves still land in Version history: listed here so a diff reads "chat bubbles: on → off".
+// form, but their saves still land in Version history: listed here so a diff reads "Win taunts over fighters: on → off".
 const SWITCH_FIELDS = OVERLAY_SWITCHES.map((s): BoolField => ({
   key: s.key,
   label: s.label,

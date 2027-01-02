@@ -15,6 +15,16 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.49.0 - 2027-01-02
+
+Viewers' chat messages no longer show above their fighters unless the streamer turns them on.
+
+- `overlayChatText` channel setting (default false), its own overlay switch in `src/served/switches.ts`. It is a new
+  key, so channels saved before it start off and no stored setting is rewritten; a rollback brings the old behavior back.
+- `overlayBubbles` keeps its saved value and now covers win taunts alone. `bubbles=0` in a link still hides both, and
+  `chat=1` shows chat messages from the link.
+- A chat line no longer takes down the chatter's win taunt while chat messages are off.
+
 ## 0.48.2 - 2027-01-02
 
 The chat boss also runs on miolafff in production.
