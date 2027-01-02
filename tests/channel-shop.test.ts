@@ -1026,6 +1026,107 @@ test("a refused unrolled-pet index is logged; the room still starts and rolls le
   );
 });
 
+test("custom pet deletes find owned_items through owned_items_pet_item, and still strip rows, profiles and builds", async () => {
+  const r = room({}, { quick: true });
+  await r.saveAll("alice", "bob");
+  const upload = async () =>
+    (
+      await r.post("/pets", {
+        label: "Blob",
+        tier: "epic",
+        stat: "luck",
+        stat2: "guard",
+        createdBy: "mod1",
+        image: b64(makePng(32, 32)),
+      })
+    ).body.item.id as string; // upload reply body is loosely typed; the pet test above checks the id shape
+  const id = await upload();
+  // Two owners bought it, one wears it in a pack, and another kind happens to share the id text.
+  r.sql(
+    "INSERT INTO owned_items (user_id, kind, item_id, price, bought_at) VALUES ('u1', 'pet', ?, 140, 1), ('u2', 'pet', ?, 140, 2), ('u1', 'hat', ?, 10, 3)",
+    id,
+    id,
+    id,
+  );
+  r.sql("UPDATE profiles SET pet = ?, more_pets = ? WHERE user_id = 'u1'", id, "fox," + id);
+  r.sql(
+    "UPDATE builds SET data = ? WHERE user_id = 'u1' AND slot = 0",
+    JSON.stringify({
+      stats: {},
+      pet: id,
+      morePets: ["fox", id],
+      petSpots: ["behind", "front", "shoulder"],
+      avatar: "player",
+    }),
+  );
+  const sql = r.ctx.storage.sql;
+  const exec = sql.exec;
+  const deletes: string[] = [];
+  sql.exec = ((query: string, ...params: unknown[]) => {
+    if (query.startsWith("DELETE FROM owned_items")) deletes.push(query);
+    return exec(query, ...params);
+  }) as typeof exec; // exec's overloads reject a plain rest-args wrapper; the cast keeps its signature
+  const res = await r.call("/pets/" + id, { method: "DELETE" });
+  sql.exec = exec;
+  assert.equal(res.body.ok, true);
+  const query = must(deletes[0]);
+  const plan = exec("EXPLAIN QUERY PLAN " + query, id)
+    .toArray()
+    .map((row: Loose) => String(row.detail));
+  assert.ok(
+    plan.some((line) => /^SEARCH owned_items USING (COVERING )?INDEX owned_items_pet_item \(item_id=\?\)/.test(line)),
+    "plan uses the index: " + plan.join(" | "),
+  );
+  assert.ok(
+    !plan.some((line) => line.startsWith("SCAN owned_items")),
+    "plan scans no owned_items: " + plan.join(" | "),
+  );
+  // Pet rows go; the hat row with the same item_id stays.
+  assert.deepEqual(r.sql("SELECT user_id, kind FROM owned_items WHERE item_id = ?", id), [
+    { user_id: "u1", kind: "hat" },
+  ]);
+  // Profile pack closes the gap; the build drops the pet too.
+  const profile = must(r.sql("SELECT pet, more_pets FROM profiles WHERE user_id = 'u1'")[0]);
+  assert.deepEqual([profile.pet, profile.more_pets], ["fox", ""]);
+  const build = JSON.parse(String(must(r.sql("SELECT data FROM builds WHERE user_id = 'u1' AND slot = 0")[0]).data));
+  assert.deepEqual([build.pet, build.morePets], ["fox", []]);
+});
+
+test("a refused pet-item index is logged; the room still starts and custom pet deletes still work", async (t) => {
+  const errors = t.mock.method(console, "error", () => {});
+  const r = room({}, { quick: true });
+  await r.saveAll("alice", "bob");
+  r.sql("DROP INDEX owned_items_pet_item");
+  const sql = r.ctx.storage.sql;
+  const exec = sql.exec;
+  sql.exec = ((query: string, ...params: unknown[]) => {
+    if (query.includes("owned_items_pet_item")) throw new Error("rows written limit");
+    return exec(query, ...params);
+  }) as typeof exec; // exec's overloads reject a plain rest-args wrapper; the cast keeps its signature
+  new ChannelRoom(r.ctx, asEnv({ INTERNAL_SECRET: SECRET }));
+  sql.exec = exec;
+  assert.equal(r.sql("SELECT 1 FROM sqlite_master WHERE name = 'owned_items_pet_item'").length, 0);
+  assert.ok(
+    errors.mock.calls.some((c) => /pet item index not built.*rows written limit/.test(String(c.arguments[0]))),
+    "the refusal is logged",
+  );
+  const upload = async () =>
+    (
+      await r.post("/pets", {
+        label: "Blob",
+        tier: "epic",
+        stat: "luck",
+        stat2: "guard",
+        createdBy: "mod1",
+        image: b64(makePng(32, 32)),
+      })
+    ).body.item.id as string; // upload reply body is loosely typed; the pet test above checks the id shape
+  const id = await upload();
+  r.sql("INSERT INTO owned_items (user_id, kind, item_id, price, bought_at) VALUES ('u1', 'pet', ?, 140, 1)", id);
+  assert.equal((await r.call("/pets/" + id, { method: "DELETE" })).body.ok, true);
+  assert.equal(r.sql("SELECT 1 FROM owned_items WHERE item_id = ?", id).length, 0);
+});
+
 test("saved upgrades keep working while !stats answers a retired notice", async () => {
   const r = await benchRoom({}, { quick: true });
   await r.saveAll("alice", "bob");
