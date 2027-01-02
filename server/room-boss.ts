@@ -326,10 +326,10 @@ function settleBossInTx(
     if (eligible.length > 0) {
       const returned = sql
         .exec<{ user_id: string }>(
-          `UPDATE profiles SET dollars = MIN(?, dollars + ?) WHERE user_id IN (${eligible.map(() => "?").join(", ")}) AND dollars < ? RETURNING user_id`,
+          "UPDATE profiles SET dollars = MIN(?, dollars + ?) WHERE user_id IN (SELECT value FROM json_each(?)) AND dollars < ? RETURNING user_id",
           MAX_DOLLARS,
           pay,
-          ...eligible.map((r) => r.user_id),
+          JSON.stringify(eligible.map((r) => r.user_id)),
           MAX_DOLLARS,
         )
         .toArray();

@@ -548,11 +548,12 @@ const sqlStatements = async (r: { ctx: FakeState }, run: () => Promise<unknown>)
   const statements: string[] = [];
   const sql = r.ctx.storage.sql;
   const exec = sql.exec.bind(sql);
-  // The spread forwards the original arguments; the cast restores the overloaded signature the fake binds.
   const wrapped = (...args: [string, ...unknown[]]) => {
     statements.push(args[0]);
+    // The spread forwards the original arguments; the cast restores the overloaded signature the fake binds.
     return exec(...(args as Parameters<typeof exec>));
   };
+  // wrapped forwards every call to exec, so it has the same overloaded signature.
   sql.exec = wrapped as typeof sql.exec;
   try {
     await run();
@@ -560,6 +561,29 @@ const sqlStatements = async (r: { ctx: FakeState }, run: () => Promise<unknown>)
     sql.exec = exec;
   }
   return statements;
+};
+
+// Bound-parameter counts of each statement run during `run`, paired with its SQL.
+const sqlParams = async (
+  r: { ctx: FakeState },
+  run: () => Promise<unknown>,
+): Promise<{ sql: string; params: number }[]> => {
+  const calls: { sql: string; params: number }[] = [];
+  const sql = r.ctx.storage.sql;
+  const exec = sql.exec.bind(sql);
+  const wrapped = (...args: [string, ...unknown[]]) => {
+    calls.push({ sql: args[0], params: args.length - 1 });
+    // The spread forwards the original arguments; the cast restores the overloaded signature the fake binds.
+    return exec(...(args as Parameters<typeof exec>));
+  };
+  // wrapped forwards every call to exec, so it has the same overloaded signature.
+  sql.exec = wrapped as typeof sql.exec;
+  try {
+    await run();
+  } finally {
+    sql.exec = exec;
+  }
+  return calls;
 };
 
 test("boss: repeat !hit is plain chat and does one membership check per line", async (t) => {
@@ -693,4 +717,69 @@ test("boss: settling many hitters batches saves and payouts, keeping damage orde
   const saved = r.sql("SELECT hits, damage FROM boss_hit WHERE user_id = 'h00'")[0] ?? {};
   assert.equal(Number(saved.hits), 1, "saveFighters copied hits from the fighters map");
   assert.equal(Number(saved.damage), order[0]?.damage, "saveFighters copied damage from the fighters map");
+});
+
+test("boss: settling 150 eligible hitters pays all once under Durable Objects' 100-parameter limit", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOSS }, "alice");
+  const live = r.live();
+  const start = Date.UTC(2026, 11, 26, 12);
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  t.mock.method(Math, "random", () => 0.5);
+  await r.devLive(true);
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  const n = 150;
+  const fighters: Record<
+    string,
+    { name: string; hits: number; damage: number; at: number; seq: number; down: number }
+  > = {};
+  const order: { id: string; damage: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    const id = `h${String(i).padStart(3, "0")}`;
+    const damage = 5000 - (((i * 17) % n) + 1) * 10;
+    fighters[id] = { name: id, hits: 1, damage, at: start + i, seq: i + 1, down: 0 };
+    order.push({ id, damage });
+    r.sql(
+      "INSERT INTO boss_hit (user_id, login, display_name, hits, damage, last_hit_at, reached_at, reached_seq) VALUES (?, ?, ?, 0, 0, 0, 0, 0)",
+      id,
+      id,
+      id,
+    );
+    r.sql(
+      "INSERT INTO profiles (user_id, username, display_name, avatar, color, default_ability, elo, wins, losses, last_seen, dollars, account_created_at) VALUES (?, ?, ?, '', '#ffffff', 'strike', 1000, 0, 0, 0, 0, ?)",
+      id,
+      id,
+      id,
+      start - 400 * 86_400_000,
+    );
+  }
+  const capped = "h042";
+  r.sql("UPDATE profiles SET dollars = ? WHERE user_id = ?", MAX_DOLLARS, capped);
+  r.sql(
+    "UPDATE boss_fight SET hp = 1, round_at = ?, round_n = 1, hit_seq = ?, fighters = ? WHERE id = 1",
+    start - 1,
+    n,
+    JSON.stringify(fighters),
+  );
+  const expected = order
+    .filter(({ id }) => id !== capped)
+    .sort((a, b) => b.damage - a.damage)
+    .map(({ id }) => id);
+  const calls = await sqlParams(r, () => runBoss(r, "nesszerra", start, "test"));
+  const maxParams = Math.max(...calls.map((c) => c.params));
+  assert.ok(maxParams <= 100, `settle bound ${maxParams} parameters in one query; Cloudflare allows 100`);
+  const payout = calls.find((c) => /UPDATE profiles SET dollars/.test(c.sql));
+  assert.ok(payout, "settle runs the batch payout");
+  assert.ok(payout.params <= 100, `payout bound ${payout.params} parameters`);
+  const last = bossPushes(live).at(-1);
+  assert.ok(last?.result, "the killing push carries the result");
+  assert.deepEqual(last.result.paid, expected.slice(0, 100), "result.paid keeps damage order, capped at 100");
+  assert.equal(last.result.paid.length, 100);
+  const paidRows = r.sql("SELECT user_id FROM profiles WHERE dollars = 10");
+  assert.equal(paidRows.length, n - 1, "all 149 eligible hitters paid");
+  for (const { id } of order) {
+    if (id === capped) continue;
+    assert.equal(dollars(r, id), 10, `${id} paid exactly once`);
+  }
+  assert.equal(dollars(r, capped), MAX_DOLLARS, "capped account unchanged");
 });
