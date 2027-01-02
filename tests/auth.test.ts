@@ -198,6 +198,36 @@ test("/api/picker lists every channel with its top three ranked fighters in one 
   assert.equal("catalog" in mio, false);
   assert.equal(data.full, false, "room for more channels");
 });
+test("/api/picker sends built-in characters slim while a channel's uploaded catalog stays whole", async () => {
+  const f = environment({
+    AUTH: namespace(async () => Response.json([])),
+    ASSETS: {
+      fetch: async () =>
+        Response.json([{ id: "player", url: "/assets/player.png", frames: [{ x: 0, y: 0, w: 1, h: 1 }] }]),
+    },
+    ROOMS: namespace(async (channel, url) => {
+      const path = new URL(url).pathname;
+      if (path === "/leaderboard")
+        return Response.json([{ displayName: "Ann", username: "ann", elo: 1100, avatar: "up-1", wins: 1, losses: 0 }]);
+      if (path === "/catalog")
+        return Response.json([{ id: "up-1", url: "/api/assets/" + channel + "/up-1", frames: [{ x: 0, y: 0 }] }]);
+      return Response.json({});
+    }),
+  });
+  const { status: code, body: data } = await call(f.env, "/api/picker");
+  assert.equal(code, 200);
+  assert.deepEqual(
+    data.catalog,
+    [{ id: "player", url: "/assets/player.png" }],
+    "built-ins lose frames and other fields",
+  );
+  const ness = data.channels.find((x: { login: string }) => x.login === "nesszerra");
+  assert.deepEqual(
+    ness.catalog,
+    [{ id: "up-1", url: "/api/assets/nesszerra/up-1", frames: [{ x: 0, y: 0 }] }],
+    "a channel's uploaded looks stay whole",
+  );
+});
 test("/api/picker asks each room for three fighters and keeps three even if the room sends more", async (t: TestContext) => {
   const asked: string[] = [];
   const board = Array.from({ length: 100 }, (_, i) => ({
