@@ -13,12 +13,16 @@ export const BOSSES: readonly (readonly [string, string])[] = [
   ["bronze-giant", "Bronze Giant"],
 ];
 
-export const BOSS_HIT_MAX = 5;
-export const BOSS_HIT_COOLDOWN_MS = 4000;
+// One !hit joins the fight; from then on the fighter attacks by itself every round until the boss falls or leaves.
+export const BOSS_ROUND_MS = 4000;
+// The boss strikes back every 2nd round, every round under 30% health. A struck fighter is down for this long, so it
+// misses the next round and is back for the one after.
+export const BOSS_DOWN_MS = 7500;
+export const BOSS_RAGE_SHARE = 0.3;
 export const BOSS_DMG_MIN = 10;
 export const BOSS_DMG_MAX = 30;
-export const BOSS_HP_PER_HITTER = 70;
-export const BOSS_MIN_HITTERS = 3;
+export const BOSS_HP_PER_HITTER = 220; // per 90 s of fight
+export const BOSS_MIN_HITTERS = 2;
 export const BOSS_MAX_HITTERS = 100;
 export const BOSS_MAX_PER_DAY = 5;
 export const BOSS_TITLE_ID = "slayer";
@@ -56,11 +60,24 @@ export const bossAutoWait = (rand: () => number): number =>
 /** A UTC day number, for the five-bosses-a-day cap. */
 export const utcDay = (now: number): number => Math.floor(now / 86_400_000);
 
-/** The boss's health when it opens: 70 x the last fight's distinct hitters, clamped to 3..100 (3 when none). */
-export function bossMaxHp(lastDistinctHitters: number): number {
-  return (
-    BOSS_HP_PER_HITTER * Math.min(BOSS_MAX_HITTERS, Math.max(BOSS_MIN_HITTERS, Math.floor(lastDistinctHitters) || 0))
-  );
+/** The boss's health when it opens: 220 x the last fight's distinct hitters (2 to 100), scaled to the fight's length. */
+export function bossMaxHp(lastDistinctHitters: number, sec = 90): number {
+  const hitters = Math.min(BOSS_MAX_HITTERS, Math.max(BOSS_MIN_HITTERS, Math.floor(lastDistinctHitters) || 0));
+  return Math.round((BOSS_HP_PER_HITTER * hitters * sec) / 90);
+}
+
+/** Whether the boss strikes in this round (counted from 1), by its health after the round's attacks. */
+export const bossStrikes = (round: number, hp: number, maxHp: number): boolean =>
+  hp > 0 && (round % 2 === 0 || hp < maxHp * BOSS_RAGE_SHARE);
+
+/** Who a strike knocks out: a quarter of everyone fighting (at least 1), picked from those still standing. */
+export function bossTargets(standing: readonly string[], fighting: number, rand: () => number): string[] {
+  const pool = [...standing];
+  const out: string[] = [];
+  const want = Math.max(1, Math.floor(fighting / 4));
+  while (out.length < want && pool.length)
+    out.push(...pool.splice(Math.min(pool.length - 1, Math.floor(rand() * pool.length)), 1));
+  return out;
 }
 
 /** One hit's damage: a whole number from 10 to 30. */
@@ -78,8 +95,8 @@ export function pickBoss(rand: () => number, lastBossId: string): { id: string; 
 /** The line that opens a fight (one line, no reply to any !hit). */
 export const bossOpenText = (name: string, sec: number, compact = false): string =>
   compact
-    ? `${name} is here. Type !hit (${sec} s)`
-    : `${name} is on stream. Everyone type !hit to beat it in ${sec} seconds. You get 5 hits each, 4 seconds apart.`;
+    ? `${name} is here. Type !hit once to fight (${sec} s)`
+    : `${name} is on stream. Type !hit once and your fighter keeps attacking. Beat it in ${sec} seconds, and watch out: it hits back.`;
 
 /** The fighter page link chat points a viewer at (origin/channel as replies.ts siteLink builds it). */
 const fighterLink = (origin: string, channel: string): string =>

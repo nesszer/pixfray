@@ -10,7 +10,7 @@ shortWaits();
 
 const MIN = 60_000;
 const BOSS = { BOSS_CHANNELS: '["nesszerra"]' };
-const OPENED = /is on stream\. Everyone type !hit/;
+const OPENED = /is on stream\. Type !hit once/;
 const LOOT_LINE = /^A loot drop appeared!/;
 const autoAt = (r: TestRoom) => Number(r.sql("SELECT auto_at FROM boss_fight WHERE id = 1")[0]?.auto_at);
 const boss = (r: TestRoom) => r.sql("SELECT opened_at, closes_at, day_count FROM boss_fight WHERE id = 1")[0]!; // the constructor inserts the row

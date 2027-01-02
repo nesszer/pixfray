@@ -9,11 +9,12 @@ import {
   inReplay,
   overlayHidden,
   players,
+  size,
   switches,
   wake,
   width,
 } from "./overlay-stage.ts";
-import type { BossHit, BossResult, BossShow } from "./parse.ts";
+import type { BossHit, BossResult, BossRound, BossShow } from "./parse.ts";
 import { truncateText } from "./text.ts";
 import {
   COIN_FLIGHT_MS,
@@ -52,6 +53,15 @@ import {
   stepEntranceEffects,
 } from "./overlay-boss-entrance.ts";
 import { entranceFor } from "./overlay-boss-entrances.ts";
+import {
+  clearFight,
+  fightDebug,
+  joinFight,
+  queueStrike,
+  stepFight,
+  strikeJolt,
+  swingFrom,
+} from "./overlay-boss-strike.ts";
 import { drawSign, drawTimeoutText, drawWinText, layoutOf } from "./overlay-boss-paint.ts";
 import type { Metrics } from "./overlay-boss-paint.ts";
 export { bossResultBox, bossTextBox, drawBossBack, drawBossThrows } from "./overlay-boss-paint.ts";
@@ -95,6 +105,7 @@ type Throw = {
   swingAt: number;
   swung: boolean;
   early: boolean;
+  melee: boolean; // swung up close: lands with no tomato
 };
 type FloatLabel = { text: string; color: string; start: number; slot: number }; // slot: its row beside the health bar
 type NameRow = { slot: number; text: string; start: number };
@@ -147,6 +158,7 @@ export let boss: Boss | null = null;
 let steppedAt = -Infinity;
 
 function clearTransient() {
+  clearFight();
   throws.length = 0;
   undrawnHits.length = 0;
   labels.length = 0;
@@ -332,7 +344,7 @@ function addNameRow(name: string, damage: number, clock: number, b: Boss) {
   else b.overflow = { count: 1, start: clock };
 }
 
-function spawnSplats(x: number, y: number, clock: number) {
+function spawnSplats(x: number, y: number, clock: number, [dark, light]: readonly [string, string]) {
   for (let i = 0; i < 8; i++) {
     if (splats.length >= MAX_SPLAT_PIXELS) splats.shift();
     splats.push({
@@ -342,7 +354,7 @@ function spawnSplats(x: number, y: number, clock: number) {
       vy: -60 - Math.random() * 160,
       born: clock,
       life: SPLAT_LIFE_MS,
-      color: i % 2 ? "#b91c1c" : "#ef4444",
+      color: i % 2 ? dark : light,
     });
   }
 }
@@ -401,13 +413,28 @@ function landHit(t: Throw, clock: number, b: Boss, before: number) {
       const ox = t.onStage && p ? p.x : bodyX(b, clock) - 300;
       b.shiftDir = ox <= bodyX(b, clock) ? 1 : -1;
     }
-    spawnSplats(t.targetX, t.targetY, clock);
+    spawnSplats(t.targetX, t.targetY, clock, t.melee ? ["#fde047", "#ffffff"] : ["#b91c1c", "#ef4444"]);
   }
   if (t.onStage) addBatch(t.damage, clock, b);
   else addNameRow(t.name, t.damage, clock, b);
 }
 
-function applyHit(show: BossShow, now: number) {
+// One round: its attacks land spread over most of a second, then the strike.
+function applyRound(show: BossShow, round: BossRound, now: number) {
+  const b = boss;
+  if (!b) return;
+  let hp = b.hp;
+  const gap = Math.min(110, 800 / Math.max(1, round.hits.length));
+  for (const [i, hit] of round.hits.entries()) {
+    if (hit.n <= b.hitSeen) continue;
+    hp = Math.max(0, hp - hit.damage);
+    applyHit({ ...show, hp, hit }, now, i * gap);
+  }
+  b.hp = show.hp;
+  if (!show.result) queueStrike(round.struck, now, round.downMs);
+}
+
+function applyHit(show: BossShow, now: number, delay = 0) {
   const b = boss;
   const hit: BossHit | undefined = show.hit;
   if (!b || !hit) return;
@@ -419,21 +446,28 @@ function applyHit(show: BossShow, now: number) {
   b.maxHp = show.maxHp;
   const p = findPlayer(hit.userId);
   const onStage = Boolean(p);
+  joinFight(hit.userId);
   const times = entranceFor(b.bossId).times;
   const early = b.fresh && b.phase === "active" && now < b.enteredAt + times.earlyLandAt;
   const m = layoutOf(b);
   const place = placeXOf(b);
   const baseX = early ? place : bodyX(b, now);
-  const targetX = baseX + (frac(hit.n, 1) * 2 - 1) * 0.25 * m.bodyW;
-  const targetY = m.top + (0.35 + frac(hit.n, 2) * 0.4) * m.bodyH;
-  let launchAt = now + LAUNCH_MS;
-  let swingAt = now;
+  const free = p && !early && !duelFor(p) && !inReplay(p) && !(p.koUntil > now);
+  const from = free ? swingFrom(p, Boolean(show.round)) : null;
+  const melee = from !== null;
+  const facing = (from ?? p?.x ?? 0) > place ? -1 : 1;
+  // a swing from beside the boss sparks on its flank, one from under it just ahead of the fighter
+  const swingX = Math.max(place - m.bodyW * 0.4, Math.min(place + m.bodyW * 0.4, (from ?? 0) + facing * size * 0.55));
+  const targetX = melee ? swingX : baseX + (frac(hit.n, 1) * 2 - 1) * 0.25 * m.bodyW;
+  const targetY = melee ? FLOOR_Y() - size * 0.7 : m.top + (0.35 + frac(hit.n, 2) * 0.4) * m.bodyH;
+  let launchAt = now + delay + LAUNCH_MS;
+  let swingAt = now + delay;
   if (early) {
     const i = throws.filter((t) => t.early).length;
     launchAt = Math.max(now + LAUNCH_MS, b.enteredAt + times.earlyLaunchAt + EARLY_HIT_GAP_MS * i);
     swingAt = launchAt - LAUNCH_MS;
-  } else if (p && !duelFor(p) && !inReplay(p) && !(p.koUntil > now) && !isFighterFrozen(p, now)) {
-    p.direction = 1;
+  } else if (!delay && p && !duelFor(p) && !inReplay(p) && !(p.koUntil > now) && !isFighterFrozen(p, now)) {
+    p.direction = facing;
     p.anim = { kind: "attack", start: now, until: now + HIT_ANIM_MS };
     p.holdUntil = Math.max(p.holdUntil || 0, now + HIT_ANIM_MS);
   }
@@ -445,14 +479,15 @@ function applyHit(show: BossShow, now: number) {
     hpDamage: Math.min(hit.damage, remaining),
     onStage,
     launchAt,
-    landAt: launchAt + FLIGHT_MS,
+    landAt: launchAt + (melee ? 60 : FLIGHT_MS),
     targetX,
     targetY,
     startX: null,
     startY: null,
     swingAt,
-    swung: early ? false : true,
+    swung: !early && !delay,
     early,
+    melee,
   };
   if (early) {
     if (throws.length >= MAX_AIR_TOMATOES) {
@@ -485,6 +520,7 @@ export function acceptBoss(show: BossShow, now = Date.now(), suppressFresh = fal
     if (show.openedAt > 0 && !sameFight(b, show)) return;
     if (show.bossId && b.bossId !== show.bossId) return;
     if (show.hit) applyHit(show, now);
+    if (show.round) applyRound(show, show.round, now);
     b.hp = show.hp;
     b.result = show.result;
     const times = entranceFor(b.bossId).times;
@@ -512,7 +548,10 @@ export function acceptBoss(show: BossShow, now = Date.now(), suppressFresh = fal
       b.closesAt = show.closesAt;
       b.name = show.name;
       b.bossId = show.bossId;
-      if (show.hit) applyHit(show, now);
+      if (show.round) {
+        b.maxHp = show.maxHp;
+        applyRound(show, show.round, now);
+      } else if (show.hit) applyHit(show, now);
       else {
         b.hp = show.hp;
         b.maxHp = show.maxHp;
@@ -560,6 +599,7 @@ export function step(clock: number) {
       const place = placeXOf(b);
       stepEntrance(b, m, place, FLOOR_Y(), clock);
     }
+    stepFight(b, clock);
     for (const t of throws) {
       if (t.swung || clock < t.swingAt) continue;
       t.swung = true;
@@ -567,7 +607,7 @@ export function step(clock: number) {
       const p = findPlayer(t.userId);
       if (!p || duelFor(p) || inReplay(p) || p.koUntil > clock) continue;
       if (isFighterFrozen(p, clock)) continue;
-      p.direction = 1;
+      p.direction = p.x > placeXOf(b) ? -1 : 1;
       p.anim = { kind: "attack", start: clock, until: clock + HIT_ANIM_MS };
       p.holdUntil = Math.max(p.holdUntil || 0, clock + HIT_ANIM_MS);
     }
@@ -638,7 +678,7 @@ export function step(clock: number) {
 
 /** The whole-overlay slam jolt (fx on only): up first, then a small rebound, then zero. */
 export function bossStageJolt(clock: number) {
-  return bossStageJoltFor(boss, clock);
+  return bossStageJoltFor(boss, clock) || strikeJolt(clock);
 }
 
 // ---------- drawing ----------
@@ -745,5 +785,6 @@ export function bossDebug() {
     splats: splats.length,
     dust: dustCount(),
     coins: coins.length,
+    ...fightDebug(),
   };
 }

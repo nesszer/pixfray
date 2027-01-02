@@ -322,6 +322,8 @@ export function parseLootShow(value: unknown): Parsed<LootShow> {
   return ok({ openedAt, closesAt, grabs: grabs.filter(isGrab) });
 }
 
+/** One combat round (server/model.ts BossRound): the attacks, then who was knocked out and for how long. */
+export type BossRound = { n: number; hits: BossHit[]; struck: string[]; downMs: number };
 /** One counted hit in a { type: "boss" } push (server/model.ts BossHit). */
 export type BossHit = { n: number; userId: string; name: string; damage: number };
 /** The top hitter of a finished boss fight (server/model.ts BossTop). */
@@ -343,6 +345,7 @@ export type BossShow = {
   hp: number;
   maxHp: number;
   hit?: BossHit | undefined;
+  round?: BossRound | undefined;
   result?: BossResult | undefined;
 };
 const isFiniteNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -352,6 +355,13 @@ const isBossHit = (v: unknown): v is BossHit =>
   typeof v.userId === "string" &&
   typeof v.name === "string" &&
   isFiniteNumber(v.damage);
+const isBossRound = (v: unknown): v is BossRound =>
+  isObject(v) &&
+  isFiniteNumber(v.n) &&
+  Array.isArray(v.hits) &&
+  v.hits.every(isBossHit) &&
+  isStringList(v.struck) &&
+  isFiniteNumber(v.downMs);
 const isBossTop = (v: unknown): v is BossTop =>
   isObject(v) && typeof v.userId === "string" && typeof v.name === "string" && isFiniteNumber(v.damage);
 const isBossResult = (v: unknown): v is BossResult =>
@@ -363,11 +373,11 @@ const isBossResult = (v: unknown): v is BossResult =>
   isStringList(v.paid);
 /**
  * The chat boss from the snapshot or a live boss push; null when it has a wrong field. A push carries an optional
- * hit and/or result; a snapshot carries neither.
+ * hit, round and/or result; a snapshot carries neither.
  */
 export function parseBossShow(value: unknown): BossShow | null {
   if (!isObject(value)) return null;
-  const { openedAt, closesAt, bossId, name, hp, maxHp, hit, result } = value;
+  const { openedAt, closesAt, bossId, name, hp, maxHp, hit, round, result } = value;
   if (
     !isFiniteNumber(openedAt) ||
     !isFiniteNumber(closesAt) ||
@@ -378,6 +388,7 @@ export function parseBossShow(value: unknown): BossShow | null {
   )
     return null;
   if (hit !== undefined && !isBossHit(hit)) return null;
+  if (round !== undefined && !isBossRound(round)) return null;
   if (result !== undefined && !isBossResult(result)) return null;
   return {
     openedAt,
@@ -387,6 +398,7 @@ export function parseBossShow(value: unknown): BossShow | null {
     hp,
     maxHp,
     ...(hit === undefined ? {} : { hit }),
+    ...(round === undefined ? {} : { round }),
     ...(result === undefined ? {} : { result }),
   };
 }
