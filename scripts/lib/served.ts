@@ -38,7 +38,7 @@ export async function stripServed(file: string, source: string): Promise<string>
 }
 
 /** The overlay's whole import graph as one browser ES module, minified, with no imports left to fetch over HTTP.
- * Rolldown is Vite's own bundler, so this uses no extra dependency. */
+ * Rolldown is Vite's own bundler, pinned in package.json to the version Vite uses. */
 export async function bundleServed(entry: string): Promise<string> {
   const result = await build({
     input: entry,
