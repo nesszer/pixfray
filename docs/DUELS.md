@@ -63,6 +63,7 @@ The duel is rolled at once, the moment the challenge is accepted.
 
 - Luck, dodge and counter work in quick duels only. Vitality works in both: you start with more HP, heal up to it, and a flawless win needs all of it. A swing checks luck, then crit, then dodge, then
   counter, so a dodged hit can still turn into your counter.
+- There are 41 hats. Cap, Bandana, Party and Sprout are free from the start, and the Crown is the last unlock, at 20 wins.
 - Levels 1-8 of a stat cost 1 point each; the cost doubles every 8 levels after that, and each level
   adds less as the stat nears its ceiling. Mods set the highest level that counts on their channel
   (16 by default); levels above it stay saved.
@@ -94,6 +95,7 @@ The duel is rolled at once, the moment the challenge is accepted.
   still wins, and those names stay free for new custom commands.
 - A legendary pet gives +1 to 4 different stats, rolled at random when you buy it. You can reroll them
   once for free on the Fighter tab; the new set is always different. Not during a challenge or duel.
+- The shop has 28 built-in pets, from Common to Legendary, plus any the channel's mods upload.
 - A fighter can bring up to 3 pets at once: a lead pet and up to two more, in order. Every brought pet's stat
   boost adds up, on top of the level the channel allows (3 rare pets of one stat give up to 6 on that stat).
   Level sync counts the sum. A change of pets that changes the boost is refused during a challenge or duel, as before.

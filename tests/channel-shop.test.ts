@@ -27,7 +27,7 @@ test("pets: tier boosts, added after the upgrade cap", () => {
     assert.deepEqual(tierBoost(tier, stat, stat2), fullStats(want), `${tier} ${stat} ${stat2}`);
   const rolled = tierBoost("legendary", undefined, undefined, ["crit", "dodge", "luck", "vitality"]);
   assert.deepEqual(rolled, fullStats({ luck: 1, crit: 1, dodge: 1, vitality: 1 }));
-  assert.equal(PETS.length, 14);
+  assert.equal(PETS.length, 28);
   assert.equal(petOf("p-gone", ""), null, "a deleted upload is no pet");
   assert.deepEqual(must(petOf("p-blob-1a2b3c", "rare:power:")).boost, fullStats({ power: 2, guard: 0, luck: 0 }));
   // 8 power at 8 points stays 8 before the pet, then the fox's +2 goes past the per-stat cap.
@@ -42,7 +42,7 @@ test("shop: buy pets and hats with shown dollars, equip on save, custom pet uplo
   const gift = (username: string, amount: number) => r.admin("giftDollars", { username, amount });
   // The catalog: built-ins with the config prices, and the hat price per win.
   const catalog = (await r.call("/pets")).body;
-  assert.equal(catalog.pets.length, 14);
+  assert.equal(catalog.pets.length, 28);
   const fox = { id: "fox", label: "Fox", tier: "rare", boost: fullStats({ power: 2, guard: 0, luck: 0 }), price: 60 };
   const listed = catalog.pets.find((p: { id: string }) => p.id === "fox");
   assert.deepEqual(listed, { ...fox, custom: false });
@@ -50,7 +50,7 @@ test("shop: buy pets and hats with shown dollars, equip on save, custom pet uplo
   // Buying: identity, unknown items, money.
   assert.equal((await r.post("/shop", { userId: "u2", kind: "pet", id: "fox" }, "u1")).status, 403);
   assert.equal((await r.shop("u9", "pet", "fox")).body.error, "no_fighter");
-  assert.equal((await r.shop("u1", "pet", "unicorn")).body.error, "unknown_item");
+  assert.equal((await r.shop("u1", "pet", "unicorn2")).body.error, "unknown_item");
   const poor = await r.shop("u1", "pet", "fox");
   assert.deepEqual([poor.status, poor.body.error, poor.body.price, poor.body.dollars], [409, "not_enough", 60, 0]);
   await gift("alice", 250);
@@ -151,13 +151,13 @@ test("cosmetics and builds: the shop list, buying, wearing, build slots with the
   const buy = (kind: string, id: string, price?: number) => r.shop("u1", kind, id, { price });
   // The public list: every kind with the config price, and the build slot prices.
   const shop = (await r.call("/shop")).body;
-  assert.equal(shop.pets.length, 14);
+  assert.equal(shop.pets.length, 28);
   assert.deepEqual(Object.keys(shop.items), ["recolor", "petcolor", "accessory", "trail", "effect", "taunt", "title"]);
   const flames = shop.items.trail.find((x: { id: string }) => x.id === "flames");
   assert.deepEqual(flames, { id: "flames", label: "Flames", price: 40 });
   assert.deepEqual(shop.slots, { max: 5, prices: [60, 120, 120, 120] });
   // Buying: unknown ids, money, owned.
-  assert.equal((await buy("accessory", "jetpack")).body.error, "unknown_item");
+  assert.equal((await buy("accessory", "jetpack2")).body.error, "unknown_item");
   assert.equal((await buy("trail", "flames")).body.error, "not_enough");
   await r.admin("giftDollars", { username: "alice", amount: 2000 });
   // The page sends the price it showed; after a mod's change the buy is refused with the new price.

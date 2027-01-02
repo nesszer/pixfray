@@ -53,6 +53,7 @@
     "tests/atlas.test.ts",
     "tests/crown-overlay.test.ts",
     "tests/three-pets-overlay.test.ts",
+    "tests/hat-art.test.ts",
     "tests/cosmetics.test.ts",
     "tests/spritify.test.ts",
     "tests/rig.test.ts",

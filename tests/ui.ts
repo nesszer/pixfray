@@ -1419,7 +1419,7 @@ try {
       await textIs(page, "#pet-total", "Total pet boost: +1 power");
       await textIs(page, "#stat-dollars", "$1");
       await textHas(page, "#pet-note", /1 owned, 1 of 3 slots, \$1 duel dollars/);
-      await countIs(page, "#items-petcolor input", 12, "eleven pet colors (no Rainbow: fighters only) and none");
+      await countIs(page, "#items-petcolor input", 17, "sixteen pet colors (no Rainbow: fighters only) and none");
       await page.evaluate(() => scrollTo(0, 0));
       await page.screenshot({ path: shots + "/viewer-pets-" + s.name + ".png", fullPage: true });
       await page.locator("#tab-fighter").click();
