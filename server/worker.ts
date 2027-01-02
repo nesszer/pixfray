@@ -823,6 +823,7 @@ async function profile({ request, env, url, channel, user, id }: RouteArgs): Pro
   if (!character && builtInList === null)
     return refused("catalog_unavailable", "Characters are unavailable right now, try again", 503);
   if (!character) return refused("unknown_character", "Unknown character");
+  if (character.boss) return refused("boss_only", "That one only appears as a chat boss. Pick another character.");
   // An approved viewer sprite belongs to the viewer who made it.
   if (character.owner && character.owner !== user.id)
     return refused("sprite_not_owned", "That sprite belongs to another viewer", 403);
