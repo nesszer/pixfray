@@ -8,7 +8,14 @@ import type { Profile } from "./parse.ts";
 import { state, KINDS, emptyOwned, loadoutOf, entryOf, signedIn } from "./dashboard/state.ts";
 import type { KindKey } from "./dashboard/state.ts";
 import { renderHats, renderItems, renderPets, checkPicked, lookSprites, lookVox } from "./dashboard/shop.ts";
-import { renderBuilds, renderUpgrades, renderCharacters, renderSwatches, renderPreview } from "./dashboard/fighter.ts";
+import {
+  renderBuilds,
+  renderUpgrades,
+  renderCharacters,
+  renderSwatches,
+  renderPreview,
+  syncPickedCharacter,
+} from "./dashboard/fighter.ts";
 import {
   renderSave,
   renderSignedIn,
@@ -134,6 +141,7 @@ export function renderAll() {
   lookSprites.length = 0;
   lookVox.length = 0;
   lookSprites.entry = entryOf(state.d.avatar);
+  syncPickedCharacter();
   checkPicked($("#characters"), state.d.avatar);
   renderBuilds();
   renderUpgrades();
