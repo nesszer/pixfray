@@ -78,6 +78,7 @@ const config = {
   botEnabled: true,
   lootEveryMin: 30,
   lootWindowSec: 60,
+  lootNothingPct: 25,
   lootStreamerLuck: 100,
   lootOwnedCommon: 25,
   lootOwnedRare: 50,
