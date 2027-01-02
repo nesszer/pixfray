@@ -1101,6 +1101,42 @@ test("live snapshots: a burst inside LIVE_FLUSH_MS goes out once with the latest
   assert.ok(Number.isFinite(must(snapshots()[1]).serverNow), "serverNow is still sent");
 });
 
+test("join snapshot cache: joins within LIVE_FLUSH_MS share one tick and snapshot; a state write or the window ends it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const r = room();
+  await r.saveAll("alice");
+  let ticks = 0;
+  const advance = r.advance.bind(r);
+  r.advance = (channel, event, now) => {
+    ticks++;
+    return advance(channel, event, now);
+  };
+  const join = async () => {
+    await withFakePair(() => upgradeAt(r, "192.0.2.1", false));
+    return (lastSocket(r) as FakeSocket).sent.at(-1); // as: the fake pair's server socket
+  };
+  const first = await join();
+  assert.equal(ticks, 1);
+  const second = await join();
+  assert.equal(ticks, 1, "a second join inside the window reuses the tick");
+  assert.deepEqual(second, first, "same snapshot bytes");
+  r.edit((s) => (must(s.players[0]).respawnAt = 123456));
+  const written = await join();
+  assert.equal(ticks, 2, "a state write invalidates the cache");
+  assert.equal(must(written).players[0].respawnAt, 123456, "the join sees the new state");
+  await join();
+  assert.equal(ticks, 2, "shared again");
+  r.sendLive({ type: "loot", openedAt: 1, closesAt: 2, grabs: [] });
+  await join();
+  assert.equal(ticks, 3, "a loot or boss push ends it: both are in the snapshot, not in the state");
+  r.broadcast(r.state());
+  await join();
+  assert.equal(ticks, 4, "a broadcast ends it: the crown can move without a state write");
+  t.mock.timers.tick(LIVE_FLUSH_MS);
+  await join();
+  assert.equal(ticks, 5, "the window expires after LIVE_FLUSH_MS");
+});
+
 test("live snapshots: a new socket gets one at once; a push sent after a waiting snapshot arrives after it", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const r = room();

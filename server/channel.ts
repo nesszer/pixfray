@@ -11,7 +11,7 @@ import {
 import { ensureUploadSchema } from "./uploads.ts";
 import { ensureRankLogSchema } from "./ranklog.ts";
 import { ensureDeveloperSchema, logRoomError, logRoomEvent } from "./developer.ts";
-import { ensureSetupSchema, markStep, welcomeFirstOverlay } from "./setup-steps.ts";
+import { ensureSetupSchema, markStep } from "./setup-steps.ts";
 import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace } from "./tracker.ts";
 import { botDropText } from "./eventsub.ts";
 import { checkChannelSubscription, lookupAccountAge, subscriptionCheckDue } from "./chat-adapter.ts";
@@ -46,6 +46,7 @@ import {
 import { json } from "./http.ts";
 import { sentSecret } from "./internal-key.ts";
 import type { BotMessage, ChatOutcome, Look, ProfileRow, ProfileTable } from "./room-shared.ts";
+import { sendJoinSnapshot } from "./room-join.ts";
 import { route } from "./room-routes.ts";
 import {
   botCommand,
@@ -170,6 +171,7 @@ export class ChannelRoom extends DurableObject<Env> {
   declare liveFlush: unknown;
   /** The last snapshot sent to the live sockets, as JSON without serverNow: the same one again is not resent. */
   declare liveSent: string | undefined;
+  declare joinCache: { state: GameState; at: number; text: string } | undefined; // room-join.ts
   declare botReplies: number[] | undefined;
   declare liveCache: { at: number; stream: LiveStream | null } | undefined;
   /** Duel ids whose expired-challenge line went out. */
@@ -613,11 +615,7 @@ export class ChannelRoom extends DurableObject<Env> {
       ...(protectedOverlay ? ["overlay"] : []),
     ]); // "overlay": a protected OBS browser source, counted for /admin
     server.serializeAttachment({ kind, channel, overlay: trustedOverlay });
-    const result = this.advance(channel, { type: "tick" }, Date.now());
-    server.send(JSON.stringify(this.publicState(result.state))); // a new socket never waits for the coalesced send
-    if (trustedOverlay) welcomeFirstOverlay(this, server, result.state);
-    // A snapshot still waiting would be older than the one this socket just got: the others get this one instead.
-    if (result.changed || this.liveState) this.broadcast(result.state);
+    sendJoinSnapshot(this, channel, server, trustedOverlay, Date.now());
     if (protectedOverlay) await unparkForOverlay(this, channel, Date.now());
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -776,6 +774,7 @@ export class ChannelRoom extends DurableObject<Env> {
   // Snapshots are coalesced: the first change starts a LIVE_FLUSH_MS wait, later ones only replace the state, and the
   // flush sends the latest once. A burst of chat commands costs one send per socket instead of one per command.
   broadcast(state: GameState): void {
+    this.joinCache = undefined; // the crown can move without a new state object
     this.liveState = state;
     if (!this.liveFlush)
       this.liveFlush = setTimeout(() => {
@@ -804,6 +803,7 @@ export class ChannelRoom extends DurableObject<Env> {
   // Looks and loot pushes go out at once, after any snapshot still waiting: a push never overtakes the state it follows.
   sendLive(message: LiveMessage, sockets = this.ctx.getWebSockets("live")): void {
     if (message.type !== "snapshot") this.flushLive();
+    if (message.type !== "looks") this.joinCache = undefined; // loot and the boss are in the snapshot but not in the state
     this.sendText(JSON.stringify(message), sockets);
   }
 
