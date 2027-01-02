@@ -27,7 +27,7 @@ import { clientNetwork } from "./client-network.ts";
 import { ensureSpriteSchema, SPRITE_COLUMNS } from "./sprites.ts";
 import { chatEventText, chatReminderText } from "./replies.ts";
 import { duelInactivityMs } from "./model.ts";
-import type { BossShow, Duel, GameEvent, GameState, LootShow, ReduceOutput, Snapshot } from "./model.ts";
+import type { BossShow, Duel, GameEvent, GameState, LiveStream, LootShow, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
 import {
   BOT_REPLIES_PER_30S,
@@ -69,7 +69,16 @@ import { ensureFeedbackSchema } from "./feedback.ts";
 import { ensureStraySchema, isResetting, noteWrite, strayBlocked, strayMessage } from "./stray-sockets.ts";
 import { parkIfOffline, timersParked, unparkForOverlay, unparkIfLive } from "./room-parking.ts";
 import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootRuns } from "./loot.ts";
-import { bossDue, bossShow, cancelBoss, initBossTables, postBossClose } from "./room-boss.ts";
+import {
+  bossAutoDue,
+  bossDue,
+  bossShow,
+  cancelBoss,
+  initBossTables,
+  postBossAuto,
+  runBoss,
+  BOSS_FIGHT_COLUMNS,
+} from "./room-boss.ts";
 import type { pingLimiter } from "./discord.ts";
 
 type BotStatusRow = {
@@ -162,7 +171,7 @@ export class ChannelRoom extends DurableObject<Env> {
   /** The last snapshot sent to the live sockets, as JSON without serverNow: the same one again is not resent. */
   declare liveSent: string | undefined;
   declare botReplies: number[] | undefined;
-  declare liveCache: { at: number; stream: { id: string; startedAt: number } | null } | undefined;
+  declare liveCache: { at: number; stream: LiveStream | null } | undefined;
   /** Duel ids whose expired-challenge line went out. */
   declare expiredSaid: Set<string> | undefined;
   declare unsaidSince: number | undefined; // the revision before the first event whose bot line still has to go out
@@ -272,6 +281,7 @@ export class ChannelRoom extends DurableObject<Env> {
     // The viewers told no drop is open since the last one opened (one reply each); emptied when a drop opens.
     sql.exec("CREATE TABLE IF NOT EXISTS loot_closed (user_id TEXT PRIMARY KEY)");
     initBossTables(sql);
+    addColumns(sql, "boss_fight", BOSS_FIGHT_COLUMNS);
     sql.exec(
       "CREATE TABLE IF NOT EXISTS bot_commands (name TEXT PRIMARY KEY, reply TEXT NOT NULL, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL DEFAULT '')",
     );
@@ -834,6 +844,8 @@ export class ChannelRoom extends DurableObject<Env> {
     if (reminder && !timersParked(this)) due.push({ at: reminder, why: "reminder" });
     for (const at of this.lootDue(state, now)) due.push({ at, why: "loot" });
     for (const at of bossDue(this)) due.push({ at, why: "boss" });
+    const autoBoss = bossAutoDue(this, state, now);
+    if (autoBoss !== null) due.push({ at: autoBoss, why: "boss_auto" });
     return due;
   }
 
@@ -948,9 +960,14 @@ export class ChannelRoom extends DurableObject<Env> {
       logRoomError(this, error, { path: "alarm:reminder", method: "ALARM" });
     }
     try {
-      await postBossClose(this, channel, Date.now(), botSender(this)?.origin || "");
+      await runBoss(this, channel, Date.now(), botSender(this)?.origin || "");
     } catch (error) {
       logRoomError(this, error, { path: "alarm:boss", method: "ALARM" });
+    }
+    try {
+      await postBossAuto(this, channel, Date.now());
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm:boss-auto", method: "ALARM" });
     }
     const acted = await this.postLoot(channel, Date.now());
     await parkIfOffline(this, channel, reasons, Date.now());

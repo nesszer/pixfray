@@ -60,6 +60,10 @@ import {
   entranceBodyLayout,
 } from "./overlay-boss-entrance.ts";
 import { entranceFor } from "./overlay-boss-entrances.ts";
+import { drawStrikeWarning, isRaging, strikePose } from "./overlay-boss-strike.ts";
+
+// all the way to sepia first, so a blue boss turns as red as a brown one
+const RAGE_FILTER = "sepia(1) saturate(4) hue-rotate(-42deg)";
 function spriteOf(b: Boss): Sprite | undefined {
   return sprites.get(b.bossId);
 }
@@ -128,8 +132,13 @@ function bodyFrame(b: Boss, clock: number): BodyFrame | null {
   let alpha = 1;
   let tilt = 0;
   let draw = true;
+  let lean = 0;
   if (b.phase === "active") {
     tinted = clock - b.tintStart < TINT_MS;
+    const pose = strikePose(clock);
+    if (pose.attack !== null)
+      frame = attack[Math.min(attack.length - 1, Math.floor(pose.attack * attack.length))] ?? frame;
+    lean = pose.lean;
   } else if (b.phase === "win") {
     const age = clock - b.endAt;
     if (age >= WIN_TOTAL_MS) draw = false;
@@ -165,7 +174,7 @@ function bodyFrame(b: Boss, clock: number): BodyFrame | null {
     frame = walk[Math.floor((clock / 1000) * fps) % walk.length]!; // walk non-empty
     mirror = 1;
   }
-  return { frame, mirror, tinted, alpha, tilt, x: bx, draw };
+  return { frame, mirror, tinted, alpha, tilt, x: bx + lean * (size / 60), draw };
 }
 
 /** The boss body, behind the fighters. Also advances its timeline (entrance, landings, ending). */
@@ -216,6 +225,7 @@ export function drawBossBack(clock: number) {
   }
   const bf = bodyFrame(b, clock);
   if (!bf || !bf.draw) return;
+  drawStrikeWarning(clock);
   let shift = 0;
   if (switches.overlayFx && b.phase === "active" && clock - b.shiftStart < SHIFT_MS) {
     const t = (clock - b.shiftStart) / SHIFT_MS;
@@ -227,7 +237,8 @@ export function drawBossBack(clock: number) {
   ctx.translate(Math.round(bf.x + shift), Math.round(FLOOR_Y()));
   if (bf.tilt) ctx.rotate(bf.tilt);
   ctx.scale(bf.mirror * m.scale, m.scale);
-  const tinted = bf.tinted ? recoloredFrame(sprite.image, bf.frame, "", FLASH_FILTER.hit) : null;
+  const filter = bf.tinted ? FLASH_FILTER.hit : switches.overlayFx && isRaging(b) ? RAGE_FILTER : "";
+  const tinted = filter ? recoloredFrame(sprite.image, bf.frame, "", filter) : null;
   if (tinted) ctx.drawImage(tinted, 0, 0, tinted.width, tinted.height, -m.centerX, -m.bottomY, bf.frame.w, bf.frame.h);
   else
     ctx.drawImage(
@@ -327,7 +338,7 @@ export function drawBossThrows(clock: number) {
   const bx = bodyX(b, clock);
   const cell = cellPx();
   for (const t of bossThrows) {
-    if (clock < t.launchAt) continue;
+    if (clock < t.launchAt || t.melee) continue;
     const progress = (clock - t.launchAt) / FLIGHT_MS;
     if (progress >= 1) continue;
     if (t.startX === null || t.startY === null) {

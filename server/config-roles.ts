@@ -18,6 +18,8 @@ export const BROADCASTER_CONFIG_KEYS: readonly string[] = [
   "lootStreamerLuck",
   "lootOwnedCommon",
   "lootOwnedRare",
+  "bossWinDollars",
+  "bossLossDollars",
   "petPriceCommon",
   "petPriceUncommon",
   "petPriceRare",

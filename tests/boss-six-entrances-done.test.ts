@@ -2459,7 +2459,7 @@ test("fx=off skips particles, jolts, pushes, recolors and touches but each boss 
 });
 
 // ---------- 7. demo and docs ----------
-test("demo boss=<id> opens at 2 s, hits at 8400 + 663*i, falls near 27 s and ends by 33 s", () => {
+test("demo boss=<id> opens at 2 s, joins from 8.4 s, rounds every 4 s, falls near 27 s and ends by 34 s", () => {
   const ids = CASES.map((c) => c.id);
   for (const id of ids) {
     resetAll();
@@ -2474,14 +2474,19 @@ test("demo boss=<id> opens at 2 s, hits at 8400 + 663*i, falls near 27 s and end
     };
     demoMod.setupDemoArena();
     const timeouts = timers.filter((t) => t.every === null);
-    assert.equal(timeouts.length, 29, `${id}: one open timer and 28 hit timers`);
+    assert.equal(timeouts.length, 14, `${id}: one open timer, 8 joins and 5 rounds`);
     const openTimer = timeouts.find((t) => t.at === base + 2000);
     assert.ok(openTimer, `${id}: boss opens at 2000 ms`);
     const hitTimers = timeouts.filter((t) => t.at >= base + 8000).sort((a, b) => a.at - b.at);
-    assert.equal(hitTimers.length, 28, `${id}: 28 hits`);
-    for (let i = 0; i < hitTimers.length; i++) {
-      assert.equal(hitTimers[i]?.at, base + 8400 + i * 663, `${id}: hit ${i + 1} at 8400 + 663*i ms`);
-    }
+    assert.equal(hitTimers.length, 13, `${id}: 8 joins and 5 rounds`);
+    assert.deepEqual(
+      hitTimers.map((t) => t.at - base),
+      [
+        ...Array.from({ length: 8 }, (_, i) => 8400 + i * 120),
+        ...Array.from({ length: 5 }, (_, i) => 10_400 + i * 4000),
+      ],
+      `${id}: joins from 8.4 s, then a round every 4 s`,
+    );
     assert.ok((hitTimers[0]?.at ?? 0) >= base + 5970, `${id}: first demo hit waits for the longest sign`);
     clearTimer(openTimer.id);
     clock = openTimer.at;
@@ -2500,7 +2505,7 @@ test("demo boss=<id> opens at 2 s, hits at 8400 + 663*i, falls near 27 s and end
     }
     let winStart = 0;
     let endAt = 0;
-    for (let t = lastT + 20; t <= base + 33_000; t += 20) {
+    for (let t = lastT + 20; t <= base + 34_000; t += 20) {
       bossFrame(t);
       if (!winStart && bossMod.bossDebug().phase === "win") winStart = t;
       if (winStart && !bossMod.bossShowing()) {
@@ -2512,7 +2517,7 @@ test("demo boss=<id> opens at 2 s, hits at 8400 + 663*i, falls near 27 s and end
       winStart > base + 26_000 && winStart < base + 29_000,
       `${id}: boss falls near 27 s, got ${winStart - base}`,
     );
-    assert.ok(endAt > 0 && endAt <= base + 33_000, `${id}: clip ends by 33 s, got ${endAt - base}`);
+    assert.ok(endAt > 0 && endAt <= base + 34_000, `${id}: clip ends by 34 s, got ${endAt - base}`);
     timers = [];
     g.location = {
       search: "?arena=1&channel=nesszerra",
@@ -2693,7 +2698,8 @@ test("a duelist's OOF! keeps one side through the hop at every overlay size", ()
           if (xs.length !== 2) continue;
           first ??= xs;
           const where = `${id} at ${px} px, x ${spot}, ${t} ms`;
-          const from = first;
+          const from = first; // the last frame's: a duel walking off the boss's ground takes its labels along
+          first = xs;
           assert.ok(
             xs.every((x, i) => Math.abs(x - (from[i] ?? Number.NaN)) < 12),
             `${where}: ${String(from)} to ${String(xs)}`,
