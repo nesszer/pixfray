@@ -70,7 +70,6 @@ test("sent ranges rebuild the full buffer after many mixed steps", () => {
     assert.deepEqual(sent.copy, attr.array);
   };
   drawNow();
-  let n = 0;
   for (let i = 0; i < 60; i++) {
     if (i % 3 === 0) cubes.toss(point(i * 0.05, 1, 0), [0.4, 2, -0.3], 0.07, 0.4 + (i % 5) * 0.2, tint);
     if (i % 5 === 0) cubes.burst(0, 1, 0, 4, 2, [0xffd070, 0xffb040], 0.05);
