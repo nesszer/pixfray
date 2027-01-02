@@ -124,7 +124,7 @@ The duel is rolled at once, the moment the challenge is accepted.
 
 ## The chat boss
 
-- On channels that run chat bosses (production: the owner's channel; test: every channel), the broadcaster or a mod
+- On channels that run chat bosses (production: `nesszerra` and `miolafff`; test: every channel), the broadcaster or a mod
   can type `!boss` while the stream is live to bring one of 18 giants on stream: Golem, Frost Dragon, Ancient
   Treant, Shuten Oni, Eight Head Serpent, Bronze Giant, Lava Colossus, Thunder Titan, Void Devourer, Seraph, Skeleton
   Lord, Stone Golem, Gashadokuro, Fallen Immortal, Jiaolong, Nine Tail Spirit, Jade Golem or Jade Treant. Viewers can

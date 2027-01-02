@@ -99,7 +99,7 @@ async function adminSnapshotEnv(extra: object = {}) {
 }
 
 test("site config and Cloudflare bindings: boss flows as BOSS_CHANNELS in production and test only", async () => {
-  assert.deepEqual(site.boss?.production, ["nesszerra"]);
+  assert.deepEqual(site.boss?.production, ["nesszerra", "miolafff"]);
   assert.deepEqual(site.boss?.test, ["*"]);
   const { default: config } = await import("../cloudflare.config.ts");
   // as: only mode is read here, as the other Cloudflare config tests do
@@ -108,7 +108,7 @@ test("site config and Cloudflare bindings: boss flows as BOSS_CHANNELS in produc
     testEnv = env("test"),
     local = env("development");
   assert.ok(prod.BOSS_CHANNELS, "production declares BOSS_CHANNELS");
-  assert.deepEqual(JSON.parse(prod.BOSS_CHANNELS.value), ["nesszerra"]);
+  assert.deepEqual(JSON.parse(prod.BOSS_CHANNELS.value), ["nesszerra", "miolafff"]);
   assert.ok(testEnv.BOSS_CHANNELS, "test declares BOSS_CHANNELS");
   assert.deepEqual(JSON.parse(testEnv.BOSS_CHANNELS.value), ["*"]);
   assert.equal("BOSS_CHANNELS" in local, false, "a local server omits BOSS_CHANNELS");
