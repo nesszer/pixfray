@@ -610,7 +610,7 @@ Bot replies and status (room table `bot_status`, one row):
   The alarm's tick saves every expiry it applies (rematch locks included), so nothing past due stays stored and
   re-arms the alarm for the current moment. An idle `tick` (nothing due: expiry, inactivity, payout, crown, respawn,
   stale player, lock or queue entry, or terminal history over 25) returns `no_change` from the cached state without a
-  transaction or SQL write (`tickSettlesNothing`, `server/game.ts`).
+  transaction or SQL write (`tickSettlesNothing`, `server/tick.ts`).
   An unrated duel's line ends with its "Just for fun" text (Game rules). The pair's last ranked duel this stream ends
   "Last ranked duel between them this stream."
 - `GET /api/admin/:channel` returns `botStatus` `{heardAt, heard, sentAt, sent, failedAt, failed,

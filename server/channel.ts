@@ -7,7 +7,6 @@ import {
   queueNextAt,
   reduceGame,
   shownProfile,
-  tickSettlesNothing,
 } from "./game.ts";
 import { ensureUploadSchema } from "./uploads.ts";
 import { ensureRankLogSchema } from "./ranklog.ts";
@@ -28,6 +27,7 @@ import { clientNetwork } from "./client-network.ts";
 import { ensureSpriteSchema, SPRITE_COLUMNS } from "./sprites.ts";
 import { chatEventText, chatReminderText } from "./replies.ts";
 import { duelInactivityMs } from "./model.ts";
+import { idleTickOutput } from "./tick.ts";
 import type { BossShow, Duel, GameEvent, GameState, LiveStream, LootShow, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
 import {
@@ -396,21 +396,8 @@ export class ChannelRoom extends DurableObject<Env> {
   }
 
   advance(channel: string, event: RoomEvent, now: number): ReduceOutput {
-    if (event.type === "tick" && !event.openQueue) {
-      const cached = this.stateCache?.state;
-      // Idle ticks read the cached state only; the fast path never mutates it (callers only read out.state).
-      if (cached && cached.channel === channel && tickSettlesNothing(cached.value, now))
-        return {
-          state: cached.value,
-          result: { ok: true, reason: "no_change" },
-          changed: false,
-          visible: false,
-          dirtyProfileIds: [],
-          deletedProfileIds: [],
-          rankResetIds: [],
-          resetAllRanks: false,
-        };
-    }
+    const idle = idleTickOutput(event, this.stateCache?.state, channel, now);
+    if (idle) return idle;
     let since = 0;
     const out = this.transaction(() => {
       const state = this.readState(channel);

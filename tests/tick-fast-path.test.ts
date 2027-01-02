@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ChannelRoom } from "../server/channel.ts";
-import { createInitialState, normalizeGameState, reduceGame, tickSettlesNothing } from "../server/game.ts";
+import { createInitialState, normalizeGameState, reduceGame } from "../server/game.ts";
+import { tickSettlesNothing } from "../server/tick.ts";
 import { settleDuels } from "../server/room-economy.ts";
 import { asEnv, fakeCtx, fullStats, must } from "./fakes.ts";
 import type { Duel, GameState, Player } from "../server/model.ts";
