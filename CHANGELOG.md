@@ -15,6 +15,56 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.48.1 - 2027-01-02
+
+The fighter page's character grid builds only the tiles it shows (12 plus the picked one while collapsed) and builds the rest in short slices on "Show all", a group change or the first search, so a channel with hundreds of characters loads and filters faster.
+
+- `src/dashboard/fighter.ts`: lazy sliced grid building, keeping catalog order, search over all names and the picked tile present.
+- `src/dashboard/char-grid.ts`: pure group, match and first-tile rules.
+
+The fighter page starts loading a signed-in viewer's profile and access check as soon as the session answers,
+beside the channel reads, and Save no longer waits for the access check. When the channel catalog lists the
+same characters as the early static list, the grid is not built a second time.
+
+- `src/dashboard.ts`: start profile and access from the session answer, apply the admin link when access arrives, and skip a duplicate grid render.
+- `src/dashboard/load.ts`: the load helpers.
+
+The 3D fighter stage keeps built cube bodies and pets when only another part of the look changes, and keeps up to four retired parts to bring back, cutting hover and look-switch work.
+
+- `src/ui.ts`, `src/look-key.ts`: name the body and each pet slot separately, including uploaded picture URLs and readiness.
+- `src/fighter3d.ts`, `src/part-cache.ts`: reuse unchanged parts, revive retired ones during or after their leave animation, restart the gather-in, and cap retired parts at four.
+
+The mod page skips redrawing the Players and Rules tables while those tabs are hidden, then draws them when the tab opens.
+
+- `src/admin/state.ts`: one `tabShown` check for hidden tabs; `selectTab` draws the waiting tables once the tab shows.
+- `src/admin/arena.ts`: Players rows, Ranks and the Crown race wait for their tab.
+- `src/admin/rules.ts`: Version history waits for the Rules tab.
+
+The arena overlay starts its catalog fetch alongside the channel state read and skips the bundled characters file it
+already contains.
+
+- `src/served/overlay.ts`: the arena catalog read starts with `readChannel()`; off channels still show their off
+  screen at once, and other link modes keep their old order.
+- `src/served/overlay-sprites.ts`: `addCatalog` and `loadArenaCatalog` report whether entries arrived, so a failed or
+  empty catalog falls back to `assets/characters.json`.
+
+The `/play/` channel picker no longer downloads every built-in character's animation frames.
+
+- `server/catalog.ts`: `/api/picker` sends built-in characters as `{id, url}`; a channel's own uploaded looks stay whole.
+- `src/dashboard/thumb.ts`: a built-in tile whose ready picture fails reads the full character list, then draws live.
+
+The 3D arena on `/` sends less cube data to the graphics card each frame.
+
+- `src/intro/voxels.ts`: a fighter uploads only the span of cubes whose matrices changed, and nothing when none did.
+- `src/start-props.ts`: loose cubes upload only the span that moved, and nothing while none are in the air.
+
+The home page draws its first 3D scene sooner on slow connections and slower phones.
+
+- `src/start-scene.ts`, `src/start-cast-build.ts`, `src/start-cast-loader.ts`: loads and builds only the first scene's two hosts before the first drawing, then loads the rest and builds one fighter per idle slice, finishing the cast near the scroll first; a scene waits until its cast is ready. Each picture is requested once. Reduced motion loads and builds the whole cast before its one still; onboarding skips guests and raiders, which it never shows.
+- `src/start-pace.ts`: waits for the graphics card without freezing the page before the canvas gets its size; the hosts are built before the card gets any work.
+- `start/index.html`, `src/intro/back.ts`: the video poster loads only when the video is within about a screen, with a `<noscript>` video carrying the poster when JavaScript is off.
+- `src/dom.ts`: `h` and `$` moved out of `src/ui.ts` (re-exported there) so the start page no longer loads the hats, pets and cosmetics scripts.
+
 ## 0.48.0 - 2027-01-02
 
 A chat boss also comes by itself: every 45 to 60 minutes while the channel is live and at least 3 people are watching.
