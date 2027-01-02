@@ -26,10 +26,8 @@ export const ANALYTICS_DAILY_CAP = 1000;
 /** Context numbers sent as the data point's doubles, in this order (0 when missing). */
 export const ANALYTICS_DOUBLES = ["lateMs", "inMs", "ms", "run"];
 const TRIM_EVERY = 25;
-/** Counters reach SQLite at least this often while a room is busy. */
-export const FLUSH_MS = 30_000;
 /** A request, or an alarm in a burst, flushes dirty counters once this long has passed since the last write. */
-export const SETTLE_MS = 10_000;
+export const SETTLE_MS = 300_000;
 const KEEP_DAYS = 14;
 /** A run of this many alarms each under BURST_GAP_MS apart logs a warning (at most every BURST_ALERT_MS). */
 export const BURST_RUN = 20;
@@ -99,11 +97,11 @@ function flush(room: Room, t: Tracker): void {
   t.flushedAt = Date.now();
   t.counts.rows_written = (t.counts.rows_written || 0) + 1;
   const save = "INSERT INTO daily_stats (day, data) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET data = excluded.data";
-  // the counters are saved every 10 s of traffic, which must not throw away the kept leaderboard and character list
+  // the counters are saved every 5 min of traffic, which must not throw away the kept leaderboard and character list
   besideKept(room.ctx, () => room.ctx.storage.sql.exec(save, t.day, JSON.stringify(t.counts)));
 }
 
-/** Adds to today's counter. Counts reach SQLite at most every FLUSH_MS and at the end of each request and alarm (settleCounts). Never throws. */
+/** Adds to today's counter. Counts reach SQLite at the end of each request and alarm (settleCounts). Never throws. */
 export function count(room: Room, name: string, n = 1): void {
   try {
     const now = Date.now(),
@@ -118,7 +116,6 @@ export function count(room: Room, name: string, n = 1): void {
           trace(room, "warn", `room load passed ${at} requests and alarms today`, { requests, alarms });
         }
     }
-    if (now - t.flushedAt >= FLUSH_MS) flush(room, t);
   } catch {}
 }
 
@@ -150,6 +147,18 @@ export function readCounts(room: Room, days = 7): { day: string; counts: Counts 
     .exec<{ day: string; data: string }>("SELECT day, data FROM daily_stats ORDER BY day DESC LIMIT ?", days)
     .toArray()
     .map((r) => ({ day: r.day, counts: parseCounts(r.data) }));
+}
+
+/** Traces an alarm target being set; a parked room's chat_check next set stays in Workers Logs only. */
+export function traceAlarmSet(
+  room: Room,
+  why: string,
+  channel: string,
+  inMs: number,
+  due: number,
+  parked: boolean,
+): void {
+  trace(room, "alarm", "set " + why, { channel, inMs, due }, !(parked && why === "chat_check"));
 }
 
 /**
@@ -222,7 +231,14 @@ function storeLog(room: Room, t: Tracker, source: string, message: string, conte
  * second after the last, is the loop that once spent the request budget. quiet skips the trace (still counted). Never
  * throws.
  */
-export function noteAlarm(room: Room, reasons: string[], lateMs: number | null, channel: string, quiet = false): void {
+export function noteAlarm(
+  room: Room,
+  reasons: string[],
+  lateMs: number | null,
+  channel: string,
+  quiet = false,
+  store = true,
+): void {
   try {
     const now = Date.now(),
       t = tracker(room, now);
@@ -231,12 +247,18 @@ export function noteAlarm(room: Room, reasons: string[], lateMs: number | null, 
     count(room, "alarms");
     if (!reasons.length) count(room, "alarms_idle");
     if (!quiet)
-      trace(room, "alarm", "ran " + (reasons.join(",") || "nothing due"), {
-        channel,
-        reasons,
-        lateMs,
-        run: t.alarmRun,
-      });
+      trace(
+        room,
+        "alarm",
+        "ran " + (reasons.join(",") || "nothing due"),
+        {
+          channel,
+          reasons,
+          lateMs,
+          run: t.alarmRun,
+        },
+        store,
+      );
     if (t.alarmRun >= BURST_RUN && now - t.burstAlertAt >= BURST_ALERT_MS) {
       t.burstAlertAt = now;
       trace(room, "warn", `alarm burst: ${t.alarmRun} alarms under a second apart`, { channel, reasons });

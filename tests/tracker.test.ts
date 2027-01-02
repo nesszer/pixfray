@@ -127,7 +127,9 @@ test("settleCounts writes what a woken room counted before it can hibernate", (t
     },
     a = room(sql);
   count(a, "requests");
-  assert.equal(stored()?.requests, 1, "the first count after a wake writes");
+  assert.equal(stored(), undefined, "a count alone waits for the end of its request");
+  settleCounts(a);
+  assert.equal(stored()?.requests, 1, "a request writes what it counted before the room can hibernate");
   count(a, "requests");
   settleCounts(a);
   assert.equal(stored()?.requests, 1, "a request right after the last write waits");
@@ -151,8 +153,23 @@ test("alarms in a burst save counters at most every SETTLE_MS, not on every run"
   };
   const beforeBurst = Array.from({ length: BURST_RUN }, alarm);
   assert.deepEqual(beforeBurst.slice(-2), [BURST_RUN - 1, BURST_RUN - 1], "alarms save each run until the burst");
-  const inBurst = new Set(Array.from({ length: 100 }, alarm));
-  assert.deepEqual([...inBurst], [BURST_RUN - 1, 119], "100 burst alarms over 10 s save once, after SETTLE_MS");
+  const inBurst = new Set(Array.from({ length: 3100 }, alarm));
+  assert.deepEqual(
+    [...inBurst],
+    [BURST_RUN - 1, 3019],
+    "3100 burst alarms over 310 s save once, after SETTLE_MS (5 min)",
+  );
+});
+
+test("noteAlarm with store=false keeps the run in Workers Logs only, and genuine errors are still stored", (t) => {
+  const lines = quiet(t),
+    r = room();
+  noteAlarm(r, ["chat_check"], 0, "nesszers", false, false);
+  assert.equal(lines.length, 1, "the run still prints a JSON line");
+  assert.deepEqual(rows(r, "alarm"), [], "no alarm row stored");
+  assert.equal(readCounts(r)[0]?.counts.log_alarm, 1, "the alarm trace is still counted");
+  trace(r, "room", "boom", { channel: "nesszers" });
+  assert.deepEqual(rows(r, "room"), ["boom"], "errors stay stored");
 });
 
 test("with ANALYTICS bound, a busy trace is one data point and busy sources keep a short SQLite tail", (t) => {
