@@ -90,11 +90,14 @@ export function bossHitCounts(
   if (!userId) return false;
   const sql = room.ctx.storage.sql;
   const fight = sql
-    .exec<{ closes_at: number; hp: number }>("SELECT closes_at, hp FROM boss_fight WHERE id = 1")
+    .exec<{ closes_at: number; hp: number; joined: string | null }>(
+      "SELECT closes_at, hp, json_extract(fighters, ?) AS joined FROM boss_fight WHERE id = 1",
+      fighterPath(userId),
+    )
     .toArray()[0];
   if (!fight || fight.closes_at <= now || fight.hp <= 0) return false;
   // joined already: the fighter attacks by itself, so another !hit is plain chat
-  return !readFighters(sql)[userId];
+  return !fight.joined;
 }
 
 /** A fight is open, closed but not yet summed, or its open line is in flight (not stale). */
@@ -260,22 +263,17 @@ export async function openBoss(
 /** What each fighter has done so far, kept in one row (boss_fight.fighters) so a round costs one row write, not one
  * per fighter: name, hits, damage, when and in which hit it got there, and until when it is down. */
 type Fighter = { name: string; hits: number; damage: number; at: number; seq: number; down: number };
+// A validUserId has only [A-Za-z0-9_:-], so it never needs JSON-path escaping inside the quotes.
+const fighterPath = (userId: string): string => '$."' + userId + '"';
 function readFighters(sql: SqlStorage): Record<string, Fighter> {
   const row = sql.exec<{ fighters: string }>("SELECT fighters FROM boss_fight WHERE id = 1").toArray()[0];
   return safeJsonParse<Record<string, Fighter>, Record<string, Fighter>>(row?.fighters, {});
 }
 // Copies the rounds' totals to boss_hit, which the payout and the ending line read.
 function saveFighters(sql: SqlStorage): void {
-  for (const [id, f] of Object.entries(readFighters(sql)))
-    sql.exec(
-      "UPDATE boss_hit SET hits = ?, damage = ?, last_hit_at = ?, reached_at = ?, reached_seq = ? WHERE user_id = ?",
-      f.hits,
-      f.damage,
-      f.at,
-      f.at,
-      f.seq,
-      id,
-    );
+  sql.exec(
+    "UPDATE boss_hit SET hits = json_extract(j.value, '$.hits'), damage = json_extract(j.value, '$.damage'), last_hit_at = json_extract(j.value, '$.at'), reached_at = json_extract(j.value, '$.at'), reached_seq = json_extract(j.value, '$.seq') FROM json_each((SELECT fighters FROM boss_fight WHERE id = 1)) AS j WHERE boss_hit.user_id = j.key",
+  );
 }
 
 // Pays the saved, old-enough hitters, gives the title on a win, and stores the ending line chat is owed. Runs inside the
@@ -324,16 +322,19 @@ function settleBossInTx(
   const pay = hitters > 0 ? (won ? config.bossWinDollars : config.bossLossDollars) : 0;
   const paid: string[] = [];
   if (pay > 0) {
-    for (const r of rows) {
-      if (!saved.has(r.user_id) || young.has(r.user_id)) continue;
-      const before =
-        sql.exec<{ dollars: number }>("SELECT dollars FROM profiles WHERE user_id = ?", r.user_id).toArray()[0]
-          ?.dollars ?? 0;
-      sql.exec("UPDATE profiles SET dollars = MIN(?, dollars + ?) WHERE user_id = ?", MAX_DOLLARS, pay, r.user_id);
-      const after =
-        sql.exec<{ dollars: number }>("SELECT dollars FROM profiles WHERE user_id = ?", r.user_id).toArray()[0]
-          ?.dollars ?? before;
-      if (after > before) paid.push(r.user_id);
+    const eligible = rows.filter((r) => saved.has(r.user_id) && !young.has(r.user_id));
+    if (eligible.length > 0) {
+      const returned = sql
+        .exec<{ user_id: string }>(
+          "UPDATE profiles SET dollars = MIN(?, dollars + ?) WHERE user_id IN (SELECT value FROM json_each(?)) AND dollars < ? RETURNING user_id",
+          MAX_DOLLARS,
+          pay,
+          JSON.stringify(eligible.map((r) => r.user_id)),
+          MAX_DOLLARS,
+        )
+        .toArray();
+      const paidSet = new Set(returned.map((r) => r.user_id));
+      for (const r of eligible) if (paidSet.has(r.user_id)) paid.push(r.user_id);
     }
   }
   let titleLogin = "";
@@ -423,58 +424,62 @@ export async function bossHitCommand(
   if (!userId || !login) return;
   if (await fightMustStop(room, channel, now, fake)) return cancelBoss(room, channel);
   const sql = room.ctx.storage.sql;
-  const out = room.transaction((): { hit: BossHit; result?: BossResult; show: BossShow } | null => {
-    const fight = sql
-      .exec<BossFightRow>(
-        "SELECT opened_at, closes_at, boss_id, name, hp, max_hp, hit_seq, fake FROM boss_fight WHERE id = 1",
-      )
-      .toArray()[0];
-    if (!fight || fight.closes_at <= now || fight.hp <= 0) return null;
-    const fighters = readFighters(sql);
-    if (fighters[userId]) return null; // in already
-    const damage = rollBossDamage(rand);
-    const n = fight.hit_seq + 1;
-    const newHp = Math.max(0, fight.hp - damage);
-    sql.exec(
-      "INSERT INTO boss_hit (user_id, login, display_name, hits, damage, last_hit_at, reached_at, reached_seq) VALUES (?, ?, ?, 1, ?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET hits = hits + 1, damage = damage + excluded.damage, last_hit_at = excluded.last_hit_at, reached_at = excluded.reached_at, reached_seq = excluded.reached_seq",
-      userId,
-      login,
-      displayName || login,
-      damage,
-      now,
-      now,
-      n,
-    );
-    const hit: BossHit = { n, userId, name: displayName || login, damage };
-    // read back, not assumed: a fight open while the rounds shipped has rows with earlier hits
-    const row = sql
-      .exec<{ hits: number; damage: number }>("SELECT hits, damage FROM boss_hit WHERE user_id = ?", userId)
-      .toArray()[0]!; // written just above
-    fighters[userId] = { name: hit.name, hits: row.hits, damage: row.damage, at: now, seq: n, down: 0 };
-    if (newHp > 0) {
-      // the first fighter in starts the rounds
-      sql.exec(
-        "UPDATE boss_fight SET hp = ?, hit_seq = ?, fighters = ?, round_at = CASE WHEN round_at = 0 THEN ? ELSE round_at END WHERE id = 1",
-        newHp,
-        n,
-        JSON.stringify(fighters),
-        now + BOSS_ROUND_MS,
-      );
-      return {
-        hit,
-        show: {
-          openedAt: fight.opened_at,
-          closesAt: fight.closes_at,
-          bossId: fight.boss_id,
-          name: fight.name,
-          hp: newHp,
-          maxHp: fight.max_hp,
-        },
-      };
-    }
-    const settled = settleBossInTx(room, channel, origin, now, true, n);
-    return { hit, result: settled.result, show: settled.show };
-  });
+  const path = fighterPath(userId);
+  const out = room.transaction(
+    (): { hit: BossHit; result?: BossResult; show: BossShow; startedRound?: boolean } | null => {
+      const fight = sql
+        .exec<BossFightRow & { round_at: number; joined: string | null }>(
+          "SELECT opened_at, closes_at, boss_id, name, hp, max_hp, hit_seq, fake, round_at, json_extract(fighters, ?) AS joined FROM boss_fight WHERE id = 1",
+          path,
+        )
+        .toArray()[0];
+      if (!fight || fight.closes_at <= now || fight.hp <= 0) return null;
+      if (fight.joined) return null; // in already
+      const damage = rollBossDamage(rand);
+      const n = fight.hit_seq + 1;
+      const newHp = Math.max(0, fight.hp - damage);
+      // read back, not assumed: a fight open while the rounds shipped has rows with earlier hits
+      const row = sql
+        .exec<{ hits: number; damage: number }>(
+          "INSERT INTO boss_hit (user_id, login, display_name, hits, damage, last_hit_at, reached_at, reached_seq) VALUES (?, ?, ?, 1, ?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET hits = hits + 1, damage = damage + excluded.damage, last_hit_at = excluded.last_hit_at, reached_at = excluded.reached_at, reached_seq = excluded.reached_seq RETURNING hits, damage",
+          userId,
+          login,
+          displayName || login,
+          damage,
+          now,
+          now,
+          n,
+        )
+        .toArray()[0]!; // written just above
+      const hit: BossHit = { n, userId, name: displayName || login, damage };
+      const fighter: Fighter = { name: hit.name, hits: row.hits, damage: row.damage, at: now, seq: n, down: 0 };
+      if (newHp > 0) {
+        // the first fighter in starts the rounds
+        sql.exec(
+          "UPDATE boss_fight SET hp = ?, hit_seq = ?, fighters = json_set(fighters, ?, json(?)), round_at = CASE WHEN round_at = 0 THEN ? ELSE round_at END WHERE id = 1",
+          newHp,
+          n,
+          path,
+          JSON.stringify(fighter),
+          now + BOSS_ROUND_MS,
+        );
+        return {
+          hit,
+          startedRound: fight.round_at === 0,
+          show: {
+            openedAt: fight.opened_at,
+            closesAt: fight.closes_at,
+            bossId: fight.boss_id,
+            name: fight.name,
+            hp: newHp,
+            maxHp: fight.max_hp,
+          },
+        };
+      }
+      const settled = settleBossInTx(room, channel, origin, now, true, n);
+      return { hit, result: settled.result, show: settled.show };
+    },
+  );
   if (!out) return;
   if (out.result) {
     room.sendLive({ type: "boss", ...out.show, hit: out.hit, result: out.result });
@@ -484,7 +489,7 @@ export async function bossHitCommand(
     }
   } else {
     room.sendLive({ type: "boss", ...out.show, hit: out.hit });
-    await room.scheduleAlarm(room.readState(channel));
+    if (out.startedRound) await room.scheduleAlarm(room.readState(channel));
   }
 }
 

@@ -652,7 +652,7 @@ export class ChannelRoom extends DurableObject<Env> {
       this.seenMessages.set(id, at);
     }
     try {
-      const out = await this.handleEventsub(channel, msg, origin, kind, now);
+      const out = await this.handleEventsub(channel, msg, origin, kind, now, durable);
       if (kind === "notification") this.ctx.waitUntil(unparkIfLive(this, channel, now, "wake:chat")); // never throws
       return out;
     } catch (error) {
@@ -661,7 +661,14 @@ export class ChannelRoom extends DurableObject<Env> {
     } // a failed message may be redelivered
   }
 
-  async handleEventsub(channel: string, msg: BotMessage, origin: string, kind: string, now: number): Promise<Response> {
+  async handleEventsub(
+    channel: string,
+    msg: BotMessage,
+    origin: string,
+    kind: string,
+    now: number,
+    durable: boolean,
+  ): Promise<Response> {
     const subscriptionId = String(msg.subscription?.id || "");
     count(this, msg.bot === true ? "eventsub_bot" : "eventsub_" + (kind || "unknown"));
     if (kind !== "notification")
@@ -699,8 +706,11 @@ export class ChannelRoom extends DurableObject<Env> {
         now,
       );
       cancelBoss(this, channel);
-    } else if (kind === "notification" && msg.bot === true) return botCommand(this, channel, msg, origin);
-    else if (kind === "notification") {
+    } else if (kind === "notification" && msg.bot === true) {
+      // isCommand already matched the bot word and checked bossHitCounts; a non-command has nothing to do.
+      if (!durable) return json({ ok: true, reason: "not_command", reply: "" });
+      return botCommand(this, channel, msg, origin);
+    } else if (kind === "notification") {
       await checkAccountAge(this, msg.event?.chatter_user_id);
       result = processChatMessage(
         this,
