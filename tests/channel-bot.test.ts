@@ -242,7 +242,7 @@ test("chat bot reminder: off at 0; on, it posts the !fray line as the bot each i
 test("stats: fray_reply counts !fray help replies that went out, not !fray on/off/debug or held-back lines", async () => {
   const r = await botRoom({}, "alice");
   r.edit((s) => (s.config.reminderMin = 0));
-  assert.match(await r.line("u1", "alice", "!fray"), /^PixFray duels/);
+  assert.match(await r.line("u1", "alice", "!fray"), /back to the fray/);
   assert.equal(readCounts(r)[0]?.counts.fray_reply, 1);
   await r.line("u1", "alice", "!fray");
   await r.line("u2", "modmia", "!fray debug", { mod: true });
