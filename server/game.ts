@@ -944,10 +944,9 @@ function applyCommand(
 /** A config change as validateConfigPatch passes it on: known keys only, each in range. */
 type ConfigPatch = { [key: string]: unknown; abilities?: { [name: string]: { [field: string]: number } } };
 type Check = (value: unknown) => boolean;
-const int =
-  (min: number, max: number): Check =>
-  (value) =>
-    boundedInt(value, min, max) !== null;
+function int(min: number, max: number): Check {
+  return (value) => boundedInt(value, min, max) !== null;
+}
 const flag: Check = (value) => typeof value === "boolean";
 const price = int(1, 100_000);
 // The values a mod may set for each config key but abilities; anything else is refused as invalid_config_<key>.
@@ -979,6 +978,7 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   botCompact: flag,
   lootOverlay: flag,
   overlayShown: flag,
+  overlayChatText: flag,
   overlayBubbles: flag,
   overlayFx: flag,
   overlaySound: flag,
