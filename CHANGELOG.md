@@ -15,6 +15,12 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.48.2 - 2027-01-02
+
+The chat boss also runs on miolafff in production.
+
+- `site.config.js`: `miolafff` joins `nesszerra` in the production boss list. Bosses come by themselves there too, unless the Rules tab's switch is off.
+
 ## 0.48.1 - 2027-01-02
 
 The fighter page's character grid builds only the tiles it shows (12 plus the picked one while collapsed) and builds the rest in short slices on "Show all", a group change or the first search, so a channel with hundreds of characters loads and filters faster.
