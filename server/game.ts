@@ -36,7 +36,7 @@ import type {
   Untrusted,
 } from "./model.ts";
 import { DEFAULT_CONFIG, duelInactivityMs } from "./model.ts";
-import { BOSS_CONFIG_CHECKS } from "./boss.ts";
+import { BOSS_CONFIG_CHECKS, cleanBossSounds } from "./boss.ts";
 import { LOOT_CONFIG_CHECKS } from "./loot.ts";
 import { countDuel, duelDayFull, normalizeDuelDay } from "./duel-day.ts";
 import { duelHasUser, hasOpenDuel, isOpen, openDuels, pairKey, setDuel } from "./duel-day.ts";
@@ -146,7 +146,7 @@ function normalizeConfig(config: { [key: string]: unknown } | null | undefined):
       merged[key] = Number.isInteger(merged[key]) ? Math.max(ON_STREAM[0], Math.min(ON_STREAM[1], merged[key])) : value;
     else if (key === "overlaySize")
       merged[key] = Number.isInteger(merged[key]) ? Math.max(24, Math.min(96, merged[key])) : value;
-    else if (!Number.isInteger(merged[key])) merged[key] = value;
+    else if (!Number.isInteger(merged[key])) merged[key] = key === "bossSounds" ? cleanBossSounds(merged[key]) : value;
   }
   for (const [name, defaults] of Object.entries(DEFAULT_CONFIG.abilities)) {
     const candidate = merged.abilities[name] ?? {};

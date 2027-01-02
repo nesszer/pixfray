@@ -2,14 +2,20 @@
 // the atomic payout and title on the killing blow, the ending line chat is owed with retries, and the alarm timers.
 // No Date.now or Math.random here: callers pass now and rand (agent-rules wall-clock).
 import {
-  BOSS_HIT_COOLDOWN_MS,
-  BOSS_HIT_MAX,
+  BOSS_AUTO_QUIET_RETRY_MS,
+  BOSS_AUTO_VIEWERS,
+  BOSS_DOWN_MS,
   BOSS_MAX_PER_DAY,
   BOSS_PAID_CAP,
+  BOSS_ROUND_MS,
   BOSS_TITLE_ID,
+  bossAutoWait,
   bossEndText,
   bossMaxHp,
   bossOpenText,
+  bossRuns,
+  bossStrikes,
+  bossTargets,
   pickBoss,
   rollBossDamage,
   utcDay,
@@ -17,11 +23,12 @@ import {
 import { LOOT_OPEN_STALE_MS, LOOT_SUMMARY_GIVE_UP_MS, LOOT_SUMMARY_RETRY_MS } from "./loot.ts";
 import { logRoomEvent } from "./developer.ts";
 import { channelPlatform } from "./platforms.ts";
-import { botMayPost, lootLive, ownsItem } from "./room-economy.ts";
-import { MAX_DOLLARS, normalizeUsername, validUserId } from "./room-shared.ts";
+import { botMayPost, currentStream, lootLive, ownsItem } from "./room-economy.ts";
+import { MAX_DOLLARS, normalizeUsername, safeJsonParse, validUserId } from "./room-shared.ts";
 import { botSender, lootPending, noteBotSent, sendAsBot, sendBotLines } from "./room-bot.ts";
 import { NEW_ACCOUNT_MS } from "./game.ts";
-import type { BossHit, BossResult, BossShow } from "./model.ts";
+import { timersParked } from "./room-parking.ts";
+import type { BossHit, BossResult, BossRound, BossShow, GameState } from "./model.ts";
 import type { ChannelRoom } from "./channel.ts";
 
 type BossFightRow = {
@@ -62,6 +69,15 @@ export function initBossTables(sql: SqlStorage): void {
   sql.exec("INSERT OR IGNORE INTO boss_fight (id) VALUES (1)");
 }
 
+/** Columns boss_fight gained after its first release: the next automatic boss (0 = not set), the next combat round and its
+ * number, and what each fighter has done (Fighter). */
+export const BOSS_FIGHT_COLUMNS = [
+  "auto_at INTEGER NOT NULL DEFAULT 0",
+  "round_at INTEGER NOT NULL DEFAULT 0",
+  "round_n INTEGER NOT NULL DEFAULT 0",
+  "fighters TEXT NOT NULL DEFAULT '{}'",
+];
+
 /** Whether a !hit from this event would count right now (zero writes: checked before admitCommand). */
 export function bossHitCounts(
   room: ChannelRoom,
@@ -69,7 +85,7 @@ export function bossHitCounts(
   ev: { chatter_user_id?: unknown } | undefined,
   now: number,
 ): boolean {
-  if (room.readState(channel).config.botEnabled === false) return false;
+  if (switchedOff(room, channel)) return false;
   const userId = validUserId(ev?.chatter_user_id);
   if (!userId) return false;
   const sql = room.ctx.storage.sql;
@@ -77,11 +93,8 @@ export function bossHitCounts(
     .exec<{ closes_at: number; hp: number }>("SELECT closes_at, hp FROM boss_fight WHERE id = 1")
     .toArray()[0];
   if (!fight || fight.closes_at <= now || fight.hp <= 0) return false;
-  const hit = sql
-    .exec<{ hits: number; last_hit_at: number }>("SELECT hits, last_hit_at FROM boss_hit WHERE user_id = ?", userId)
-    .toArray()[0];
-  if (hit && (hit.hits >= BOSS_HIT_MAX || now - hit.last_hit_at < BOSS_HIT_COOLDOWN_MS)) return false;
-  return true;
+  // joined already: the fighter attacks by itself, so another !hit is plain chat
+  return !readFighters(sql)[userId];
 }
 
 /** A fight is open, closed but not yet summed, or its open line is in flight (not stale). */
@@ -174,11 +187,11 @@ function openBossWindow(
         "SELECT last_hitters, day_utc, day_count FROM boss_fight WHERE id = 1",
       )
       .toArray()[0];
-    const maxHp = bossMaxHp(row?.last_hitters ?? 0);
+    const maxHp = bossMaxHp(row?.last_hitters ?? 0, config.bossSec);
     const day = utcDay(at);
     const count = row && row.day_utc === day ? row.day_count + 1 : 1;
     sql.exec(
-      "UPDATE boss_fight SET opened_at = ?, closes_at = ?, opening_at = 0, boss_id = ?, name = ?, hp = ?, max_hp = ?, hit_seq = 0, last_boss_id = ?, day_utc = ?, day_count = ?, fake = ? WHERE id = 1",
+      "UPDATE boss_fight SET opened_at = ?, closes_at = ?, opening_at = 0, boss_id = ?, name = ?, hp = ?, max_hp = ?, hit_seq = 0, last_boss_id = ?, day_utc = ?, day_count = ?, fake = ?, auto_at = 0, round_at = 0, round_n = 0, fighters = '{}' WHERE id = 1",
       at,
       at + config.bossSec * 1000,
       bossId,
@@ -195,7 +208,7 @@ function openBossWindow(
 }
 
 /** !boss: opens a fight with its line, once Twitch takes the line (like openLootDrop). Returns "" when it opened,
- * else "offline", "unavailable", "already_open", "loot_open", "leaving", "daily_cap" or "not_sent". */
+ * else "offline", "unavailable", "paused", "already_open", "loot_open", "leaving", "daily_cap" or "not_sent". */
 export async function openBoss(
   room: ChannelRoom,
   channel: string,
@@ -210,6 +223,7 @@ export async function openBoss(
   if (!fake && !(await botMayPost(room, channel))) return "unavailable";
   const botOn = fake || (botSender(room) && room.readState(channel).config.botEnabled !== false);
   if (!botOn || customBoss(room)) return "unavailable";
+  if (room.readState(channel).config.enabled === false) return "paused"; // no !hit would count
   const stamp = clock();
   const refused = reserveBossOpen(room, now, stamp);
   if (refused) return refused;
@@ -243,6 +257,27 @@ export async function openBoss(
   return "";
 }
 
+/** What each fighter has done so far, kept in one row (boss_fight.fighters) so a round costs one row write, not one
+ * per fighter: name, hits, damage, when and in which hit it got there, and until when it is down. */
+type Fighter = { name: string; hits: number; damage: number; at: number; seq: number; down: number };
+function readFighters(sql: SqlStorage): Record<string, Fighter> {
+  const row = sql.exec<{ fighters: string }>("SELECT fighters FROM boss_fight WHERE id = 1").toArray()[0];
+  return safeJsonParse<Record<string, Fighter>, Record<string, Fighter>>(row?.fighters, {});
+}
+// Copies the rounds' totals to boss_hit, which the payout and the ending line read.
+function saveFighters(sql: SqlStorage): void {
+  for (const [id, f] of Object.entries(readFighters(sql)))
+    sql.exec(
+      "UPDATE boss_hit SET hits = ?, damage = ?, last_hit_at = ?, reached_at = ?, reached_seq = ? WHERE user_id = ?",
+      f.hits,
+      f.damage,
+      f.at,
+      f.at,
+      f.seq,
+      id,
+    );
+}
+
 // Pays the saved, old-enough hitters, gives the title on a win, and stores the ending line chat is owed. Runs inside the
 // caller's transaction so the killing hit and its payout commit together (and exactly once).
 function settleBossInTx(
@@ -254,6 +289,7 @@ function settleBossInTx(
   hitSeq: number,
 ): { result: BossResult; show: BossShow; summary: string | null } {
   const sql = room.ctx.storage.sql;
+  saveFighters(sql);
   const fight = sql
     .exec<BossFightRow>(
       "SELECT opened_at, closes_at, boss_id, name, hp, max_hp, hit_seq, fake FROM boss_fight WHERE id = 1",
@@ -367,8 +403,8 @@ function settleBossInTx(
   return { result, show, summary };
 }
 
-/** A counted !hit: one atomic transaction rolls damage, saves the hit and (at 0 health) settles the fight exactly once.
- * Never replies in chat. */
+/** The !hit that joins the fight: one atomic transaction saves the fighter, lands its first attack and (at 0 health)
+ * settles the fight exactly once. The rounds (postBossRound) do the rest. Never replies in chat. */
 export async function bossHitCommand(
   room: ChannelRoom,
   channel: string,
@@ -385,6 +421,7 @@ export async function bossHitCommand(
     .trim()
     .slice(0, 48);
   if (!userId || !login) return;
+  if (await fightMustStop(room, channel, now, fake)) return cancelBoss(room, channel);
   const sql = room.ctx.storage.sql;
   const out = room.transaction((): { hit: BossHit; result?: BossResult; show: BossShow } | null => {
     const fight = sql
@@ -393,38 +430,36 @@ export async function bossHitCommand(
       )
       .toArray()[0];
     if (!fight || fight.closes_at <= now || fight.hp <= 0) return null;
-    const prev = sql
-      .exec<{ hits: number; last_hit_at: number }>("SELECT hits, last_hit_at FROM boss_hit WHERE user_id = ?", userId)
-      .toArray()[0];
-    if (prev && (prev.hits >= BOSS_HIT_MAX || now - prev.last_hit_at < BOSS_HIT_COOLDOWN_MS)) return null;
+    const fighters = readFighters(sql);
+    if (fighters[userId]) return null; // in already
     const damage = rollBossDamage(rand);
     const n = fight.hit_seq + 1;
     const newHp = Math.max(0, fight.hp - damage);
-    if (prev)
-      sql.exec(
-        "UPDATE boss_hit SET login = ?, display_name = ?, hits = hits + 1, damage = damage + ?, last_hit_at = ?, reached_at = ?, reached_seq = ? WHERE user_id = ?",
-        login,
-        displayName || login,
-        damage,
-        now,
-        now,
-        n,
-        userId,
-      );
-    else
-      sql.exec(
-        "INSERT INTO boss_hit (user_id, login, display_name, hits, damage, last_hit_at, reached_at, reached_seq) VALUES (?, ?, ?, 1, ?, ?, ?, ?)",
-        userId,
-        login,
-        displayName || login,
-        damage,
-        now,
-        now,
-        n,
-      );
+    sql.exec(
+      "INSERT INTO boss_hit (user_id, login, display_name, hits, damage, last_hit_at, reached_at, reached_seq) VALUES (?, ?, ?, 1, ?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET hits = hits + 1, damage = damage + excluded.damage, last_hit_at = excluded.last_hit_at, reached_at = excluded.reached_at, reached_seq = excluded.reached_seq",
+      userId,
+      login,
+      displayName || login,
+      damage,
+      now,
+      now,
+      n,
+    );
     const hit: BossHit = { n, userId, name: displayName || login, damage };
+    // read back, not assumed: a fight open while the rounds shipped has rows with earlier hits
+    const row = sql
+      .exec<{ hits: number; damage: number }>("SELECT hits, damage FROM boss_hit WHERE user_id = ?", userId)
+      .toArray()[0]!; // written just above
+    fighters[userId] = { name: hit.name, hits: row.hits, damage: row.damage, at: now, seq: n, down: 0 };
     if (newHp > 0) {
-      sql.exec("UPDATE boss_fight SET hp = ?, hit_seq = ? WHERE id = 1", newHp, n);
+      // the first fighter in starts the rounds
+      sql.exec(
+        "UPDATE boss_fight SET hp = ?, hit_seq = ?, fighters = ?, round_at = CASE WHEN round_at = 0 THEN ? ELSE round_at END WHERE id = 1",
+        newHp,
+        n,
+        JSON.stringify(fighters),
+        now + BOSS_ROUND_MS,
+      );
       return {
         hit,
         show: {
@@ -447,7 +482,79 @@ export async function bossHitCommand(
       await postBossSummary(room, channel, now);
       await room.scheduleAlarm(room.readState(channel));
     }
-  } else room.sendLive({ type: "boss", ...out.show, hit: out.hit });
+  } else {
+    room.sendLive({ type: "boss", ...out.show, hit: out.hit });
+    await room.scheduleAlarm(room.readState(channel));
+  }
+}
+
+/** One combat round when it's due: every fighter still standing attacks, then the boss may strike some of them down. One
+ * transaction, so the round that beats the boss pays exactly once. */
+function postBossRound(
+  room: ChannelRoom,
+  channel: string,
+  now: number,
+  origin: string,
+  rand: () => number = Math.random,
+): void {
+  const sql = room.ctx.storage.sql;
+  type Out = { round: BossRound; show: BossShow; result?: BossResult };
+  const out = room.transaction((): Out | null => {
+    const fight = sql
+      .exec<BossFightRow & { round_at: number; round_n: number }>(
+        "SELECT opened_at, closes_at, boss_id, name, hp, max_hp, hit_seq, fake, round_at, round_n FROM boss_fight WHERE id = 1",
+      )
+      .toArray()[0];
+    if (!fight || !fight.round_at || now < fight.round_at || fight.closes_at <= now || fight.hp <= 0) return null;
+    const fighters = readFighters(sql);
+    const standing = Object.entries(fighters).filter(([, f]) => f.down <= now);
+    const hits: BossHit[] = [];
+    let hp = fight.hp;
+    let seq = fight.hit_seq;
+    for (const [userId, f] of standing) {
+      if (hp <= 0) break;
+      const damage = rollBossDamage(rand);
+      hp = Math.max(0, hp - damage);
+      seq++;
+      Object.assign(f, { hits: f.hits + 1, damage: f.damage + damage, at: now, seq });
+      hits.push({ n: seq, userId, name: f.name, damage });
+    }
+    const n = fight.round_n + 1;
+    const struck = bossStrikes(n, hp, fight.max_hp)
+      ? bossTargets(
+          standing.map(([id]) => id),
+          Object.keys(fighters).length,
+          rand,
+        )
+      : [];
+    for (const id of struck) {
+      const f = fighters[id];
+      if (f) f.down = now + BOSS_DOWN_MS;
+    }
+    sql.exec(
+      "UPDATE boss_fight SET hp = ?, hit_seq = ?, fighters = ?, round_n = ?, round_at = ? WHERE id = 1",
+      hp,
+      seq,
+      JSON.stringify(fighters),
+      n,
+      now + BOSS_ROUND_MS,
+    );
+    const round: BossRound = { n, hits, struck, downMs: BOSS_DOWN_MS };
+    if (hp <= 0) return { round, ...settleBossInTx(room, channel, origin, now, true, seq) };
+    return {
+      round,
+      show: {
+        openedAt: fight.opened_at,
+        closesAt: fight.closes_at,
+        bossId: fight.boss_id,
+        name: fight.name,
+        hp,
+        maxHp: fight.max_hp,
+      },
+    };
+  });
+  if (out)
+    room.sendLive({ type: "boss", ...out.show, round: out.round, ...(out.result ? { result: out.result } : {}) });
 }
 
 /** Clears a fight silently (no result, no payout, no ending line) and tells overlays to walk the boss off. */
@@ -467,6 +574,43 @@ export function cancelBoss(room: ChannelRoom, channel: string): void {
   if (hadOpen) room.sendLive({ type: "boss", openedAt: 0, closesAt: 0, bossId: "", name: "", hp: 0, maxHp: 0 });
 }
 
+// Whether a due round must close the fight instead.
+async function roundMustStop(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
+  const row = room.ctx.storage.sql
+    .exec<{ closes_at: number; round_at: number; fake: number }>(
+      "SELECT closes_at, round_at, fake FROM boss_fight WHERE id = 1",
+    )
+    .toArray()[0];
+  if (!row || !row.round_at || now < row.round_at || now >= row.closes_at) return false;
+  return fightMustStop(room, channel, now, row.fake === 1);
+}
+// The bot, PixFray or the stream is off: asked before anything that can pay. A failed live lookup keeps the fight going.
+async function fightMustStop(room: ChannelRoom, channel: string, now: number, fake: boolean): Promise<boolean> {
+  if (switchedOff(room, channel)) return true;
+  if (fake) return false;
+  try {
+    return !(await botMayPost(room, channel)) || !(await currentStream(room, channel, now));
+  } catch (error) {
+    logRoomEvent(room, "warn", "twitch stream lookup failed", {
+      channel,
+      via: "boss",
+      error: String(error).slice(0, 200),
+    });
+    return false;
+  }
+}
+const switchedOff = (room: ChannelRoom, channel: string): boolean => {
+  const { enabled, botEnabled } = room.readState(channel).config;
+  return enabled === false || botEnabled === false;
+};
+
+/** The boss's part of an alarm: the combat round that is due, then the close. */
+export async function runBoss(room: ChannelRoom, channel: string, now: number, origin: string): Promise<void> {
+  if (await roundMustStop(room, channel, now)) cancelBoss(room, channel);
+  else postBossRound(room, channel, now, origin);
+  await postBossClose(room, channel, now, origin);
+}
+
 /** Closes a fight whose time ran out: pays the timeout amount and sends the ending line, or cancels silently when the
  * bot, PixFray or the stream is off. Retries an owed ending line. Returns true when a line went out. */
 export async function postBossClose(room: ChannelRoom, channel: string, now: number, origin: string): Promise<boolean> {
@@ -476,11 +620,8 @@ export async function postBossClose(room: ChannelRoom, channel: string, now: num
     .toArray()[0];
   const closesAt = row?.closes_at ?? 0;
   if (closesAt && now >= closesAt) {
-    const config = room.readState(channel).config;
     const fake = row?.fake === 1;
-    const mayPost = fake || (await botMayPost(room, channel));
-    const live = fake || (await lootLive(room, channel, now));
-    if (config.botEnabled === false || !mayPost || !live) cancelBoss(room, channel);
+    if (await fightMustStop(room, channel, now, fake)) cancelBoss(room, channel);
     else {
       const out = room.transaction((): { result: BossResult; show: BossShow } | null => {
         const fight = sql
@@ -545,16 +686,79 @@ export function deferLootForBoss(room: ChannelRoom, now: number): void {
   );
 }
 
-/** When the boss has work due: the open fight's close and an owed ending line's next try. */
+/** When the boss has work due: the next round, the open fight's close and an owed ending line's next try. */
 export function bossDue(room: ChannelRoom): number[] {
   const row = room.ctx.storage.sql
-    .exec<{ closes_at: number; summary: string | null; summary_next: number }>(
-      "SELECT closes_at, summary, summary_next FROM boss_fight WHERE id = 1",
+    .exec<{ closes_at: number; round_at: number; summary: string | null; summary_next: number }>(
+      "SELECT closes_at, round_at, summary, summary_next FROM boss_fight WHERE id = 1",
     )
     .toArray()[0];
   if (!row) return [];
   const due: number[] = [];
   if (row.closes_at > 0) due.push(row.closes_at);
+  if (row.closes_at > 0 && row.round_at > 0 && row.round_at < row.closes_at) due.push(row.round_at);
   if (row.summary !== null) due.push(row.summary_next);
   return due;
+}
+
+const setAutoAt = (room: ChannelRoom, at: number): void => {
+  room.ctx.storage.sql.exec("UPDATE boss_fight SET auto_at = ? WHERE id = 1", at);
+};
+const autoAt = (room: ChannelRoom): number =>
+  room.ctx.storage.sql.exec<{ auto_at: number }>("SELECT auto_at FROM boss_fight WHERE id = 1").toArray()[0]?.auto_at ??
+  0;
+
+/** When the next automatic boss is due, or null. Set a random wait out the first time and after any boss opens (which
+ * clears it), only while the channel runs bosses, bossAuto and duels are on and the bot reads and answers chat. */
+export function bossAutoDue(
+  room: ChannelRoom,
+  state: GameState,
+  now: number,
+  rand: () => number = Math.random,
+): number | null {
+  const at = autoAt(room);
+  const { bossAuto, botEnabled, enabled } = state.config;
+  if (
+    !bossAuto ||
+    botEnabled === false ||
+    enabled === false ||
+    !bossRuns(room.env, state.channel) ||
+    !room.botSource(state)
+  ) {
+    if (at) setAutoAt(room, 0);
+    return null;
+  }
+  if (timersParked(room)) return null;
+  if (at) return at;
+  const next = now + bossAutoWait(rand);
+  setAutoAt(room, next);
+  return next;
+}
+
+/** Opens the automatic boss when it's due. Offline or refused, it waits a whole new interval; with under 3 viewers it
+ * looks again in 5 minutes, and a loot drop in the way goes first. The timer moves before any await, so it can't run twice. */
+export async function postBossAuto(
+  room: ChannelRoom,
+  channel: string,
+  now: number,
+  rand: () => number = Math.random,
+): Promise<void> {
+  const at = bossAutoDue(room, room.readState(channel), now, rand);
+  if (at === null || now < at) return;
+  const next = now + bossAutoWait(rand);
+  setAutoAt(room, next);
+  if (!(await lootLive(room, channel, now))) return;
+  // Plain chat lines never reach the room, so the viewer count says whether anyone is there; unknown counts as yes.
+  const viewers = (await currentStream(room, channel, now))?.viewers ?? BOSS_AUTO_VIEWERS; // the answer lootLive just got
+  if (viewers < BOSS_AUTO_VIEWERS) {
+    if (autoAt(room) === next) setAutoAt(room, now + BOSS_AUTO_QUIET_RETRY_MS); // not when a !boss came meanwhile
+    return;
+  }
+  const why = await openBoss(room, channel, now, null, rand);
+  if (why === "loot_open")
+    room.ctx.storage.sql.exec(
+      "UPDATE boss_fight SET auto_at = MAX(?, (SELECT closes_at FROM loot_drop WHERE id = 1)) + ? WHERE id = 1",
+      now,
+      LOOT_SUMMARY_RETRY_MS,
+    );
 }

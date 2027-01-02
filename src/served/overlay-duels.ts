@@ -21,6 +21,7 @@ import type { Meet, Player } from "./overlay-stage.ts";
 import { banners, burst, floatText, knockout, landBlow, playSound } from "./overlay-fx.ts";
 import { updateStatus } from "./overlay-sync.ts";
 import { bossShowing } from "./overlay-boss.ts";
+import { fightGround } from "./overlay-boss-strike.ts";
 
 type DuelQueue = { items: { event: ArenaEvent; received: number }[]; busy: boolean };
 
@@ -431,11 +432,13 @@ export function barRoom() {
 export const barWidthOf = (s: number, room: number) => Math.max(64, Math.min(barBase(s), room));
 // The free spot nearest the midpoint that keeps neighbouring duels' hp bars and dice clear; when none is left the gap
 // shrinks 8 px at a time down to duelGapMin, which also tightens the slot to bar width plus a margin.
-export function placeMeet(mid: number) {
+// A boss fight's ground counts as taken while there is room beside it.
+export function placeMeet(mid: number, fight = fightGround()): { x: number; gap: number } {
   const full = duelGap(),
     least = duelGapMin(),
     clearBars = barBase(size * DUEL_GROW) + 16;
-  const taken = [...meetPoints.values()];
+  const taken: { x: number; gap: number }[] = [...meetPoints.values()];
+  if (fight) taken.push(fight);
   let best = { x: mid, gap: least };
   for (let gap = full; ; gap = Math.max(least, gap - 8)) {
     const comfort = full > least ? ((gap - least) / (full - least)) * (full + size - clearBars) : 0;
@@ -459,6 +462,7 @@ export function placeMeet(mid: number) {
     }
     if (gap === least) break;
   }
+  if (fight) return placeMeet(mid, null);
   // No free spot even at the smallest gap: spread every meeting point evenly at that gap (existing duels walk a little).
   const items: { m: Meet | null; x: number }[] = [...meetPoints.values()].map((m) => ({ m, x: m.x })),
     fresh = { m: null, x: best.x };
