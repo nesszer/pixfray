@@ -15,6 +15,13 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.45.0 - 2027-01-02
+
+`!fray` and its timed reminder now invite people to the site instead of listing commands.
+
+- `server/replies.ts`: `chatHelpText` names the asker and depends on whether they have a fighter; the new `chatReminderText` is the timed line.
+- `server/room-bot.ts`, `server/channel.ts`: pass the asker's fighter, and whether duels are on.
+
 ## 0.44.7 - 2027-01-02
 
 Two daily funnel counters on `/api/dev/stats`, to tell whether new chatters try to join and stop, or never try:
