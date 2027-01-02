@@ -3068,7 +3068,7 @@ try {
         assert.ok(
           await page.evaluate(() =>
             // StubWindow: the WebSocket stub's list, not in lib.dom
-            (window as unknown as StubWindow).__sockets.some((w) => w.url.endsWith("/api/live/nesszerra?delta=1")),
+            (window as unknown as StubWindow).__sockets.some((w) => w.url.endsWith("/api/live/nesszerra")),
           ),
           "live socket opened",
         );
@@ -3462,9 +3462,7 @@ try {
       await page.evaluate(
         (sent: string) => {
           // StubWindow: the WebSocket stub's list (newPage), not in lib.dom
-          const w = (window as unknown as StubWindow).__sockets.find((x) =>
-            x.url.endsWith("/api/live/nesszerra?delta=1"),
-          );
+          const w = (window as unknown as StubWindow).__sockets.find((x) => x.url.endsWith("/api/live/nesszerra"));
           w?.onmessage?.({ data: sent });
         },
         JSON.stringify({
@@ -3526,9 +3524,7 @@ try {
       await page.evaluate(
         (sent: string) => {
           // StubWindow: the WebSocket stub's list (newPage), not in lib.dom
-          const w = (window as unknown as StubWindow).__sockets.find((x) =>
-            x.url.endsWith("/api/live/nesszerra?delta=1"),
-          );
+          const w = (window as unknown as StubWindow).__sockets.find((x) => x.url.endsWith("/api/live/nesszerra"));
           w?.onmessage?.({ data: sent });
         },
         JSON.stringify({
@@ -3855,9 +3851,7 @@ try {
       await page.evaluate(
         (sent: string) => {
           // StubWindow: the WebSocket stub's list (newPage), not in lib.dom
-          const w = (window as unknown as StubWindow).__sockets.find((x) =>
-            x.url.endsWith("/api/live/nesszerra?delta=1"),
-          );
+          const w = (window as unknown as StubWindow).__sockets.find((x) => x.url.endsWith("/api/live/nesszerra"));
           w?.onmessage?.({ data: sent });
         },
         JSON.stringify({
@@ -4328,9 +4322,7 @@ try {
       await page.evaluate(
         (sent: string) => {
           // StubWindow: the WebSocket stub's list (newPage), not in lib.dom
-          const w = (window as unknown as StubWindow).__sockets.find((x) =>
-            x.url.endsWith("/api/live/nesszerra?delta=1"),
-          );
+          const w = (window as unknown as StubWindow).__sockets.find((x) => x.url.endsWith("/api/live/nesszerra"));
           w?.onmessage?.({ data: sent });
         },
         JSON.stringify({
