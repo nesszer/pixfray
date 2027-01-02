@@ -44,6 +44,8 @@ import {
 } from "./state.ts";
 import type { BuyKind, CatalogEntry, ItemKind, Kind, KindKey } from "./state.ts";
 import { renderAll } from "../dashboard.ts";
+import { renderNow, readyKeys } from "./shop-lazy.ts";
+import type { ShopKey } from "./shop-lazy.ts";
 import { renderSave, expired } from "./save.ts";
 import { switchBuild, renderPreview, playWin } from "./fighter.ts";
 import { renderPetSpots, selectedPetSpot, pickPetForSpot, clearPetSpotSelection } from "./pet-spots.ts";
@@ -319,9 +321,24 @@ const charThumb = (opts: { hat?: string; looks?: Record<string, string> }) => {
 const loadingNote = (box: Element, loading: string, failed: string) =>
   box.replaceChildren(h("p", { class: "muted small" }, state.loading ? loading : failed));
 
+// A container inside [hidden] is not drawn until its panel or section shows.
+const shown = (el: Element | null) => el !== null && el.closest("[hidden]") === null;
+
+// Draw the shop containers a rebuild skipped while their panel or section was hidden.
+export function renderVisibleShop() {
+  const boxOf = (key: ShopKey) =>
+    key === "hats" ? $("#hats") : key === "pets" ? $("#pet-list") : $("#items-" + key.slice(5));
+  for (const key of readyKeys((k) => shown(boxOf(k)))) {
+    if (key === "hats") renderHats();
+    else if (key === "pets") renderPets();
+    else renderItems(key.slice(5) as KindKey); // as: item keys are built as "item:" + a KindKey
+  }
+}
+
 export function renderHats() {
+  const box = $<HTMLDivElement>("#hats");
+  if (!renderNow("hats", shown(box))) return;
   const r = rules(),
-    box = $<HTMLDivElement>("#hats"),
     out = $<HTMLParagraphElement>("#hat-status");
   box.replaceChildren(
     ...r.hats.map((hat) =>
@@ -348,8 +365,9 @@ export function renderHats() {
 }
 
 export function renderItems(kind: KindKey) {
+  const box = $<HTMLDivElement>("#items-" + kind);
+  if (!renderNow(("item:" + kind) as ShopKey, shown(box))) return; // as: item keys are "item:" + a KindKey
   const k: Kind = KINDS[kind],
-    box = $<HTMLDivElement>("#items-" + kind),
     out = $<HTMLParagraphElement>("#status-" + kind),
     list = state.shop?.items?.[kind];
   if (!list) return loadingNote(box, "Loading the shop…", "The shop couldn't load. Reload to try again.");
@@ -397,8 +415,9 @@ export function renderItems(kind: KindKey) {
 // Pets: the 3-slot strip (filled, open, locked-with-price), the total boost line, and the multi-select grid.
 // A pet adds its boost on top of the upgrade limit; extra pets stack, and slots 2 and 3 cost duel dollars.
 export function renderPets() {
+  const box = $<HTMLDivElement>("#pet-list");
+  if (!renderNow("pets", shown(box))) return;
   const slots = $<HTMLDivElement>("#pet-slots"),
-    box = $<HTMLDivElement>("#pet-list"),
     out = $<HTMLParagraphElement>("#pet-status");
   if (!state.shop) {
     slots.replaceChildren();
