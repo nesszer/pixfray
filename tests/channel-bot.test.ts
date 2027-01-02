@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { defaultConfig } from "../server/game.ts";
 import { botMessage } from "../server/eventsub.ts";
+import { readCounts } from "../server/tracker.ts";
 import { asEnv, fakeCtx, must } from "./fakes.ts";
 import { shortWaits } from "./short-waits.ts";
 import {
@@ -174,7 +175,11 @@ test("chat bot status: heard, sent and dropped replies, held-back replies and !f
 
 test("chat bot: !fray off / !fray on (broadcaster or mod) silences the whole bot; the admin page toggles it too", async () => {
   const r = await botRoom({}, "alice", "bob");
-  assert.match(await r.line("u1", "alice", "!fray off"), /^PixFray duels/, "a viewer gets the help line");
+  assert.match(
+    await r.line("u1", "alice", "!fray off"),
+    /join the fray|back to the fray/,
+    "a viewer gets the help line",
+  );
   assert.equal(r.state().config.botEnabled, true);
   assert.match(await r.line("u2", "modmia", "!fray off", { mod: true }), /^PixFray bot is off: .*!fray on\.$/);
   const s = r.state();
@@ -218,15 +223,55 @@ test("chat bot reminder: off at 0; on, it posts the !fray line as the bot each i
   await r.devLive(true);
   await r.postReminder("nesszerra", due + 30 * 60000);
   assert.equal(tw.sent.length, 1);
+  assert.equal(readCounts(r)[0]?.counts.fray_reply, undefined, "the timed reminder is not a !fray reply");
   assert.deepEqual([tw.sent[0].broadcaster_id, tw.sent[0].sender_id], ["owner1", "u9"]);
   const reminder =
-    /^PixFray duels: !fight @name, they answer !accept\. Again\? !rematch\. Also: !daily !wallet !ranks !new !feedback\. Gear up at https:\/\/staging\.example\/\?channel=nesszerra$/;
+    /^The arena is open! Make your fighter and join the fray: https:\/\/staging\.example\/\?channel=nesszerra$/;
   assert.match(tw.sent[0].message, reminder);
   await r.postReminder("nesszerra", due + 30 * 60000 + 1000);
   assert.equal(tw.sent.length, 1, "not again until the next interval");
+  // Duels paused: the line doesn't say the arena is open.
+  r.edit((s) => (s.config.enabled = false));
+  await r.postReminder("nesszerra", due + 60 * 60000);
+  assert.equal(tw.sent[1].message, "Make your fighter and join the fray: https://staging.example/?channel=nesszerra");
   // Turned off, or the bot disconnected: nothing due.
   r.edit((s) => (s.config.reminderMin = 0));
   assert.equal(r.reminderDue(r.state()), 0);
+});
+
+test("stats: fray_reply counts !fray help replies that went out, not !fray on/off/debug or held-back lines", async () => {
+  const r = await botRoom({}, "alice");
+  r.edit((s) => (s.config.reminderMin = 0));
+  assert.match(await r.line("u1", "alice", "!fray"), /back to the fray/);
+  assert.equal(readCounts(r)[0]?.counts.fray_reply, 1);
+  await r.line("u1", "alice", "!fray");
+  await r.line("u2", "modmia", "!fray debug", { mod: true });
+  await r.line("u2", "modmia", "!fray off", { mod: true });
+  await r.line("u2", "modmia", "!fray on", { mod: true });
+  assert.equal(readCounts(r)[0]?.counts.fray_reply, 2, "only the two help replies counted");
+  // Fill the command share of the 30 s cap; a !fray reply the cap holds back isn't counted.
+  for (let i = 0; i < 20; i++) await r.line("u1", "alice", "!ranks");
+  assert.equal(await r.line("u1", "alice", "!fray"), "");
+  assert.equal(readCounts(r)[0]?.counts.fray_reply, 2, "a reply the cap held back isn't a reply");
+});
+
+test("stats: new_chatter_fighter counts a first-time fighter saved on a chatter's first stream only", async () => {
+  const r = room({}, { quick: true });
+  const sentry = (id: string, login: string, streams: number) =>
+    r.sql(
+      "INSERT INTO sentry_chatters (user_id, login, first_seen_at, last_seen_at, streams_seen, last_stream_id, messages) VALUES (?, ?, 1, 1, ?, 's1', 1)",
+      id,
+      login,
+      streams,
+    );
+  sentry("u1", "alice", 1);
+  sentry("u2", "bob", 2);
+  assert.equal((await r.save("u1", "alice")).status, 200);
+  assert.equal(readCounts(r)[0]?.counts.new_chatter_fighter, 1);
+  await r.save("u1", "alice", { displayName: "Alice" }); // an edit, not a first-time fighter
+  await r.save("u2", "bob"); // a chatter back on a later stream
+  await r.save("u3", "cara"); // never chatted: no sentry row
+  assert.equal(readCounts(r)[0]?.counts.new_chatter_fighter, 1, "only the first-stream first-time save counted");
 });
 
 test('chat bot: an unanswered challenge gets a "challenge expired" line, from the alarm or the next command, once', async (t) => {
@@ -489,15 +534,16 @@ test("chat bot, botCompact on: short !fight, !accept, result, !wallet, !daily, !
     /^@alice: \$\d+(, \$\d+ style)?, \d+ points?, \d+-stream streak$/,
   );
   assert.equal(await r.line("u1", "alice", "!daily"), "@alice checked in! +1 point");
-  const fray = "Type !fight @name to duel, !accept to answer. More: https://staging.example/?channel=nesszerra";
-  assert.equal(await r.line("u1", "alice", "!fray"), fray);
+  const site = "https://staging.example/?channel=nesszerra";
+  assert.equal(await r.line("u1", "alice", "!fray"), `@alice, your fighter: ${site}`);
+  assert.equal(await r.line("u7", "newbie", "!fray"), `@newbie, join the fray: ${site}`);
   r.edit((s) => (s.config.reminderMin = 30));
   const due = r.reminderDue(r.state());
   const sent = tw.sent.length;
   await r.postReminder("nesszerra", due);
   assert.deepEqual(
     tw.sent.slice(sent).map((m) => m.message),
-    [fray],
+    [`Join the fray: ${site}`],
   );
 });
 
@@ -589,7 +635,7 @@ test("debug bot: a challenge aimed at the bot is fought back, !fray spar challen
     [["completed", "bot"]],
     "one unrated bot fight",
   );
-  assert.match(await plain.line("u1", "alice", "!fray spar"), /gear up/i, "spar is just the help reply");
+  assert.match(await plain.line("u1", "alice", "!fray spar"), /back to the fray/, "spar is just the help reply");
 });
 
 test("chat bot: !fight on the bot is an instant unrated quick duel, logged as quick_duel, and writes no profile for the bot", async () => {

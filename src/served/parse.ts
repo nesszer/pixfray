@@ -209,6 +209,8 @@ export type ArenaSnapshot = {
   events?: ArenaEvent[] | undefined;
   /** Read with parseLootShow where it arrives (arena-client.ts). */
   loot?: unknown;
+  /** The open chat boss, or a closed one with openedAt/closesAt 0 (server/model.ts BossShow); read with parseBossShow. */
+  boss?: BossShow;
   // The demo writes this like the server; not read here.
   channel?: string;
   /** The weekly crown: read by parseCrown, never fails the frame. */
@@ -261,16 +263,27 @@ const isSnapshotTop = (
 export function parseArenaSnapshot(value: unknown): Parsed<ArenaSnapshot> {
   if (!isObject(value)) return bad("snapshot is not an object");
   if (!isSnapshotTop(value)) return bad("a snapshot field has the wrong type");
-  const { players, duels, events, crown, ...top } = value;
+  const { players, duels, events, crown, boss, ...top } = value;
   // a snapshot without a crown field stays without one; the overlay reads an absent field as no champion
   const crownPart = crown === undefined ? {} : { crown: parseCrown(crown) };
+  // A bad boss field is dropped with one warning; it never fails the snapshot or its frame.
+  let bossPart: { boss?: BossShow } = {};
+  if (boss !== undefined) {
+    const parsedBoss = parseBossShow(boss);
+    if (parsedBoss) bossPart = { boss: parsedBoss };
+    else warnOnce("the boss field", "boss has a field of the wrong type");
+  }
   if ((!players || players.every(isPlayer)) && (!duels || duels.every(isDuel)) && (!events || events.every(isEvent))) {
-    // as: every list entry passed the checks just above, and crownPart is the parsed crown field
-    return ok((crown === undefined ? value : { ...value, ...crownPart }) as ArenaSnapshot);
+    // Drop a bad boss field from the pass-through object before applying the parsed parts.
+    const withoutBoss = boss === undefined ? value : (({ boss: _boss, ...rest }) => rest)(value);
+    const parsed = crown === undefined && boss === undefined ? value : { ...withoutBoss, ...crownPart, ...bossPart };
+    // as: every list entry passed the checks just above, and crownPart/bossPart are the parsed fields
+    return ok(parsed as ArenaSnapshot);
   }
   return ok({
     ...top,
     ...crownPart,
+    ...bossPart,
     ...(players && { players: keepGood(players, "an arena player", parseArenaPlayer) }),
     ...(duels && { duels: keepGood(duels, "an arena duel", parseArenaDuel) }),
     ...(events && { events: keepGood(events, "an arena event", parseArenaEvent) }),
@@ -307,6 +320,75 @@ export function parseLootShow(value: unknown): Parsed<LootShow> {
   if (typeof openedAt !== "number" || typeof closesAt !== "number" || !Array.isArray(grabs))
     return bad("a loot field has the wrong type");
   return ok({ openedAt, closesAt, grabs: grabs.filter(isGrab) });
+}
+
+/** One counted hit in a { type: "boss" } push (server/model.ts BossHit). */
+export type BossHit = { n: number; userId: string; name: string; damage: number };
+/** The top hitter of a finished boss fight (server/model.ts BossTop). */
+export type BossTop = { userId: string; name: string; damage: number };
+/** How a boss fight ended and who was paid (server/model.ts BossResult). */
+export type BossResult = {
+  won: boolean;
+  hitters: number;
+  top: BossTop | null;
+  pay: number;
+  paid: string[];
+};
+/** A chat boss as the overlay shows it: the snapshot's boss field and each { type: "boss" } push share this shape. */
+export type BossShow = {
+  openedAt: number;
+  closesAt: number;
+  bossId: string;
+  name: string;
+  hp: number;
+  maxHp: number;
+  hit?: BossHit | undefined;
+  result?: BossResult | undefined;
+};
+const isFiniteNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const isBossHit = (v: unknown): v is BossHit =>
+  isObject(v) &&
+  isFiniteNumber(v.n) &&
+  typeof v.userId === "string" &&
+  typeof v.name === "string" &&
+  isFiniteNumber(v.damage);
+const isBossTop = (v: unknown): v is BossTop =>
+  isObject(v) && typeof v.userId === "string" && typeof v.name === "string" && isFiniteNumber(v.damage);
+const isBossResult = (v: unknown): v is BossResult =>
+  isObject(v) &&
+  typeof v.won === "boolean" &&
+  isFiniteNumber(v.hitters) &&
+  (v.top === null || isBossTop(v.top)) &&
+  isFiniteNumber(v.pay) &&
+  isStringList(v.paid);
+/**
+ * The chat boss from the snapshot or a live boss push; null when it has a wrong field. A push carries an optional
+ * hit and/or result; a snapshot carries neither.
+ */
+export function parseBossShow(value: unknown): BossShow | null {
+  if (!isObject(value)) return null;
+  const { openedAt, closesAt, bossId, name, hp, maxHp, hit, result } = value;
+  if (
+    !isFiniteNumber(openedAt) ||
+    !isFiniteNumber(closesAt) ||
+    typeof bossId !== "string" ||
+    typeof name !== "string" ||
+    !isFiniteNumber(hp) ||
+    !isFiniteNumber(maxHp)
+  )
+    return null;
+  if (hit !== undefined && !isBossHit(hit)) return null;
+  if (result !== undefined && !isBossResult(result)) return null;
+  return {
+    openedAt,
+    closesAt,
+    bossId,
+    name,
+    hp,
+    maxHp,
+    ...(hit === undefined ? {} : { hit }),
+    ...(result === undefined ? {} : { result }),
+  };
 }
 
 // ---------- the overlay's own inputs ----------

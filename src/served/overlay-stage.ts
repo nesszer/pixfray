@@ -139,7 +139,9 @@ export type Player = Record<CosmeticField, string> & {
   parry?: Span;
   whoosh?: Span;
   shake?: Span & { mag: number };
-  floatText?: { text: string; color: string; life: number; until: number };
+  floatText?: { text: string; color: string; life: number; until: number; extraLift?: number; side?: 1 | -1 };
+  tagOrder?: number;
+  tagLower?: boolean;
   winFx?: WinFx | null;
   grow?: number;
   labelWidth?: number;
@@ -220,6 +222,8 @@ export function resetPlayerPoses() {
     p.winFx = null;
     p.text = "";
     p.bubbleUntil = 0;
+    p.tagOrder = 0;
+    p.tagLower = false;
   }
 }
 

@@ -39,6 +39,7 @@ export const TITLES: Record<string, string> = {
   hunter: "Treasure Hunter",
   chaser: "Drop Chaser",
   grab: "Lucky Grab",
+  slayer: "Boss Slayer",
   challenger: "Challenger",
   underdog: "Underdog",
   veteran: "Veteran",

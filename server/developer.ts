@@ -430,7 +430,13 @@ async function settings({ body, c, room }: RouteArgs): Promise<Response> {
   return room("/admin", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Mini-User-Id": c.user.id },
-    body: JSON.stringify({ action, payload, actorId: c.user.id, actorName: c.user.displayName || c.user.login }),
+    body: JSON.stringify({
+      action,
+      payload,
+      actorId: c.user.id,
+      actorName: c.user.displayName || c.user.login,
+      actorRole: "owner",
+    }),
   });
 }
 

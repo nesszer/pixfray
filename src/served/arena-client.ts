@@ -4,10 +4,11 @@ import {
   parseArenaEvent,
   parseArenaSnapshot,
   parseLooksMessage,
+  parseBossShow,
   parseLootShow,
   warnOnce,
 } from "./parse.ts";
-import type { ArenaChat, ArenaEvent, ArenaSnapshot, LooksMessage, LootShow } from "./parse.ts";
+import type { ArenaChat, ArenaEvent, ArenaSnapshot, BossShow, LooksMessage, LootShow } from "./parse.ts";
 import { channelKey } from "./text.ts";
 import { ROOM_FULL_CODE, ROOM_FULL_RESET_MS, roomFullWaitMs } from "./room-full.ts";
 
@@ -34,6 +35,7 @@ type ArenaClientOptions = {
   onEvent?: (event: ArenaEvent) => void;
   onLooks?: (message: LooksMessage) => void;
   onLoot?: (loot: LootShow) => void;
+  onBoss?: (boss: BossShow) => void;
   onWelcome?: () => void;
   onDrop?: () => void;
   onStatus?: (status: ArenaStatus) => void;
@@ -62,6 +64,7 @@ export function createArenaClient({
   onEvent = () => {},
   onLooks = () => {}, // {type:'looks'} pushes: saved fighters changed for viewers the snapshot doesn't list
   onLoot = () => {}, // the loot drop, in local time: from {type:'loot'} pushes and each snapshot's loot
+  onBoss = () => {}, // the chat boss, in local time: from {type:'boss'} pushes and each snapshot's boss
   onWelcome = () => {}, // {type:'welcome'}: this is the channel's first OBS overlay on an empty stage (overlay-welcome.ts)
   // A dropped snapshot may come from a newer server than this client reads; the overlay then asks for its page again.
   onDrop = () => {},
@@ -155,6 +158,7 @@ export function createArenaClient({
     onSnapshot(snapshot, { revision, source });
     for (const event of snapshot.events ?? []) if (rememberEvent(event)) onEvent(event);
     if (raw.loot !== undefined) receiveLoot(raw.loot);
+    if (raw.boss !== undefined) receiveBoss(raw.boss);
     return snapshot;
   }
 
@@ -162,6 +166,12 @@ export function createArenaClient({
     const loot = parseLootShow(value);
     if (!loot.ok) return warnOnce("a loot drop", loot.error);
     onLoot({ ...loot.value, openedAt: local(loot.value.openedAt), closesAt: local(loot.value.closesAt) });
+  }
+
+  function receiveBoss(value: unknown) {
+    const boss = parseBossShow(value);
+    if (!boss) return warnOnce("a chat boss", "a boss field has the wrong type");
+    onBoss({ ...boss, openedAt: local(boss.openedAt), closesAt: local(boss.closesAt) });
   }
 
   async function fetchSnapshot(reason: string): Promise<boolean> {
@@ -303,6 +313,10 @@ export function createArenaClient({
 
     if (payload.type === "loot") {
       receiveLoot(payload); // not a snapshot or an event either
+      return;
+    }
+    if (payload.type === "boss") {
+      receiveBoss(payload); // not a snapshot or an event either
       return;
     }
     if (payload.type === "welcome") {

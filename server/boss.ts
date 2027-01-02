@@ -1,0 +1,152 @@
+// Chat boss (version 1): the six catalog bosses, the health and damage rolls, the exact chat lines and the channels
+// that run bosses. Pure: the roll takes its random source; storage and chat live in room-boss.ts.
+import { intIn, lootRuns, parseChannelList } from "./loot.ts";
+import type { Env } from "./env.ts";
+
+/** The six bosses from public/assets/characters.json: id and the label chat and the overlay show. */
+export const BOSSES: readonly (readonly [string, string])[] = [
+  ["golem", "Golem"],
+  ["frost-dragon", "Frost Dragon"],
+  ["ancient-treant", "Ancient Treant"],
+  ["shuten-oni", "Shuten Oni"],
+  ["eight-head-serpent", "Eight Head Serpent"],
+  ["bronze-giant", "Bronze Giant"],
+];
+
+export const BOSS_HIT_MAX = 5;
+export const BOSS_HIT_COOLDOWN_MS = 4000;
+export const BOSS_DMG_MIN = 10;
+export const BOSS_DMG_MAX = 30;
+export const BOSS_HP_PER_HITTER = 70;
+export const BOSS_MIN_HITTERS = 3;
+export const BOSS_MAX_HITTERS = 100;
+export const BOSS_MAX_PER_DAY = 5;
+export const BOSS_TITLE_ID = "slayer";
+export const BOSS_TITLE_LABEL = "Boss Slayer";
+export const BOSS_PAID_CAP = 100;
+
+/** The boss config checks (server/game.ts CONFIG_CHECKS): whole numbers in range. */
+export const BOSS_CONFIG_CHECKS = {
+  bossSec: intIn(30, 300),
+  bossWinDollars: intIn(0, 500),
+  bossLossDollars: intIn(0, 500),
+};
+
+/** The boss channels: BOSS_CHANNELS (JSON array of logins or "*" for every channel, set from site.config.js), else none. */
+export function bossChannels(env: Pick<Env, "BOSS_CHANNELS"> | undefined): string[] {
+  return parseChannelList(env?.BOSS_CHANNELS);
+}
+
+/** Whether a channel runs chat bosses: "*" in the list means every channel. */
+export function bossRuns(env: Pick<Env, "BOSS_CHANNELS"> | undefined, channel: string): boolean {
+  const list = bossChannels(env);
+  return list.includes("*") || list.includes(channel);
+}
+
+/** A UTC day number, for the five-bosses-a-day cap. */
+export const utcDay = (now: number): number => Math.floor(now / 86_400_000);
+
+/** The boss's health when it opens: 70 x the last fight's distinct hitters, clamped to 3..100 (3 when none). */
+export function bossMaxHp(lastDistinctHitters: number): number {
+  return (
+    BOSS_HP_PER_HITTER * Math.min(BOSS_MAX_HITTERS, Math.max(BOSS_MIN_HITTERS, Math.floor(lastDistinctHitters) || 0))
+  );
+}
+
+/** One hit's damage: a whole number from 10 to 30. */
+export function rollBossDamage(rand: () => number): number {
+  return BOSS_DMG_MIN + Math.floor(rand() * (BOSS_DMG_MAX - BOSS_DMG_MIN + 1));
+}
+
+/** A uniform pick from the six bosses, never the same id twice in a row. */
+export function pickBoss(rand: () => number, lastBossId: string): { id: string; name: string } {
+  const pool = BOSSES.filter(([id]) => id !== lastBossId);
+  const pick = pool[Math.min(pool.length - 1, Math.floor(rand() * pool.length))] ?? BOSSES[0];
+  return pick ? { id: pick[0], name: pick[1] } : { id: "golem", name: "Golem" };
+}
+
+/** The line that opens a fight (one line, no reply to any !hit). */
+export const bossOpenText = (name: string, sec: number, compact = false): string =>
+  compact
+    ? `${name} is here. Type !hit (${sec} s)`
+    : `${name} is on stream. Everyone type !hit to beat it in ${sec} seconds. You get 5 hits each, 4 seconds apart.`;
+
+/** The fighter page link chat points a viewer at (origin/channel as replies.ts siteLink builds it). */
+const fighterLink = (origin: string, channel: string): string =>
+  origin ? `${origin}/${channel ? "?channel=" + channel : ""}` : "";
+
+/** What the ending line needs to know about a finished fight. */
+export type BossEndInput = {
+  name: string;
+  won: boolean;
+  hitters: number;
+  top: { login: string; damage: number } | null;
+  /** The payout each saved hitter got (0 when nobody was paid or the config says 0). */
+  pay: number;
+  paidCount: number;
+  /** Health left at the end (timeout only) and the boss's starting health, for the rounded-up percent. */
+  hp: number;
+  maxHp: number;
+  /** The login newly given the Boss Slayer title, or "" when none was. */
+  titleLogin?: string;
+  compact?: boolean;
+  /** True when at least one hitter had no saved fighter: one short invite ends the line. */
+  invite?: boolean;
+  origin?: string;
+  channel?: string;
+};
+
+/** The one line that ends a fight: boss, outcome, how many fought, top hitter, pay, new title, then the invite. */
+export function bossEndText(o: BossEndInput): string {
+  if (!o.top || o.hitters === 0) return `Nobody hit ${o.name} and it left bored.`;
+  const viewers = o.hitters === 1 ? "viewer" : "viewers";
+  const dollars = o.pay === 1 ? "PixFray dollar" : "PixFray dollars";
+  const payClause = o.pay > 0 && o.paidCount > 0 ? ` Saved fighters got ${o.pay} ${dollars} each.` : "";
+  const compactPay = o.pay > 0 && o.paidCount > 0 ? ` ${o.pay} ${dollars} each.` : "";
+  const pct = Math.max(1, Math.ceil((o.hp * 100) / o.maxHp));
+  const top = `@${o.top.login} (${o.top.damage})`;
+  let text: string;
+  if (o.compact) {
+    text = o.won
+      ? `${o.name} is down. ${o.hitters} fought, top ${top}.${compactPay}`
+      : `${o.name} got away. ${o.hitters} fought, top ${top}.${compactPay}`;
+  } else {
+    const head = o.won
+      ? `${o.name} is down. ${o.hitters} ${viewers} fought it.`
+      : `${o.name} got away with ${pct}% health left. ${o.hitters} ${viewers} fought it.`;
+    const title = o.won && o.titleLogin ? ` @${o.titleLogin} takes the "${BOSS_TITLE_LABEL}" title.` : "";
+    text = `${head} Top hitter: @${o.top.login} with ${o.top.damage} damage.${payClause}${title}`;
+  }
+  const invite = o.invite ? ` No fighter yet? Make one: ${fighterLink(o.origin || "", o.channel || "")}` : "";
+  const out = text + invite;
+  if (out.length <= 480) return out;
+  if (invite) return text.slice(0, Math.max(0, 480 - invite.length)) + invite;
+  return out.slice(0, 480);
+}
+
+/** The openBoss refusal code -> chat line for !boss (one plain line each). */
+export const BOSS_OPEN_REFUSALS: { [why: string]: string } = {
+  offline: "A boss can't come while the stream is offline.",
+  already_open: "A boss is already here. Type !hit to fight it.",
+  loot_open: "A loot drop is still going. Try !boss again once it flies away.",
+  leaving: "The last boss is still leaving. Try !boss again in a minute.",
+  daily_cap: "That was the 5th boss today. The next one can come after 00:00 UTC.",
+};
+
+/** The !boss refusals and the !drop refusal during a boss (one plain line each). */
+export const BOSS_REFUSALS = {
+  modOnly: "Only the broadcaster or a mod can use !boss.",
+  offline: "A boss can't come while the stream is offline.",
+  alreadyOpen: "A boss is already here. Type !hit to fight it.",
+  lootOpen: "A loot drop is still going. Try !boss again once it flies away.",
+  leaving: "The last boss is still leaving. Try !boss again in a minute.",
+  dailyCap: "That was the 5th boss today. The next one can come after 00:00 UTC.",
+  notSent: "The boss didn't come: its line wasn't sent. Try !boss again.",
+  dropDuringBoss: "A boss is on stream. Try !drop again once it is gone.",
+};
+
+/** Which of the chat's shared games this channel runs, as the mod page reads them. */
+export const chatGames = (env: Pick<Env, "BOSS_CHANNELS" | "LOOT_CHANNELS"> | undefined, channel: string) => ({
+  lootOn: lootRuns(env, channel),
+  bossOn: bossRuns(env, channel),
+});

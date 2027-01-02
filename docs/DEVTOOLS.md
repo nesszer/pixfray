@@ -83,7 +83,7 @@ node scripts/devtools.ts clean
 - `welcome` (`POST /api/devtools/<channel>/welcome`, which the room answers at `/dev-welcome`) makes the next overlay that opens play the welcome fight again. It is test-site only: production has no token, so the route answers 404.
 - Chat lines always go through the test site's fake chat route (`POST /api/devtools/<channel>/chat`). `duel` and
   `say` take no `--via` flag. `say` prints the bot's reply lines.
-- `--mod` (last on the line) gives the line a mod badge, for `!drop`, `!fray on|off|debug`, `!resetpair` and `!charac`.
+- `--mod` (last on the line) gives the line a mod badge, for `!boss`, `!drop`, `!fray on|off|debug`, `!resetpair` and `!charac`.
 - `clean` removes the bots' viewer sprites, then the bots from the arena, and deletes their profiles and ranks.
 - `live on` makes `!daily` see a live stream with a new stream id, so each `live on` is the next
   stream for streaks (`--stream <id>` reuses one). `!pay` needs it too. `live off` answers "not live", and `live real`
@@ -128,8 +128,9 @@ viewer upload or a mod approval, which the token can't do. It calls `POST /api/d
 
 The room reads a fake line as the PixFray bot reads chat, so every chat command answers: duels, `!wallet`,
 `!give`, `!daily`, `!new`, `!ranks`, `!fray` (and `on`, `off`, `debug`), `!loot` (and its typos), `!drop`,
-`!resetpair`, `!charac`, the legacy hints (`!checkin`, `!changelog`, `!top`), the retired notices (`!pet`,
-`!stats`, `!look`, `!elo`) and the channel's custom commands. Each line runs once, through one path.
+`!boss`, `!hit`, `!resetpair`, `!charac`, the legacy hints (`!checkin`, `!changelog`, `!top`), the retired notices
+(`!pet`, `!stats`, `!look`, `!elo`) and the channel's custom commands. Each line runs once, through one path.
+A mod's `!boss` answers with the open line instead of posting it, and `!hit` counts with no reply.
 
 - A room with no chat subscription gets a local one (`local-dev-…`) on its first fake line. The room never treats
   a `local-` subscription as Twitch, so it posts no results, expired challenges, reminders or automatic drops.

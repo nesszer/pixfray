@@ -111,7 +111,13 @@ step turns Done once chat is connected.
   words keep working, but mods can't save new commands with those names. `!pet`, `!stats`, `!look`
   and `!elo` are retired: they answer one notice line pointing to the fighter page (or `!ranks` for
   `!elo`), show no old output, and an existing custom command with one of those names still wins.
-- Loot drops run on every channel with the bot. New channels start with a drop every 15 minutes and the `!fray` reminder every 30 minutes; a channel that already has settings keeps them. A broadcaster's or mod's `!drop` opens an extra one right away while the stream is live, however recent the last drop was, and doesn't move the automatic ones. Change the drops on the Rules tab's **Dollars** section (`#rules/dollars`) under Loot drops and the reminder under **Duels** (`#rules/duels`) in its Chat bot group, or both with the setup step's **Bot posts by itself** pick.
+- Loot drops run on every channel with the bot. New channels start with a drop every 15 minutes and the `!fray` reminder every 30 minutes; a channel that already has settings keeps them. A broadcaster's or mod's `!drop` opens an extra one right away while the stream is live, however recent the last drop was, and doesn't move the automatic ones. A moderator can open at most 10 of these a day per channel; the broadcaster has no limit. Change the drops on the Rules tab's **Dollars** section (`#rules/dollars`) under Loot drops and the reminder under **Duels** (`#rules/duels`) in its Chat bot group, or both with the setup step's **Bot posts by itself** pick.
+
+On channels that run the chat boss (production: the owner's channel; test: every channel), a broadcaster or mod can type
+`!boss` while the stream is live to bring a giant on stream, and everyone types `!hit` to beat it together before time
+runs out. Each viewer gets 5 hits, 4 seconds apart, for 10 to 30 damage; hats, levels and pets change nothing. The
+Rules tab's **Dollars** section (`#rules/dollars`) has a **Chat boss** group with the fight length and the PixFray
+dollars each hitter with a saved fighter gets when chat wins or the boss gets away. docs/DUELS.md has the full rules.
 
 Viewers' `!feedback <text>` messages are saved with their Twitch login and sent to the PixFray owner.
 
@@ -154,8 +160,8 @@ Every control in the **Overlay** box saves the moment you change it, and says sa
 the link stays short instead of carrying options. A change another mod makes shows up in the box on its own.
 
 - **Show overlay on stream** is the master switch: turn it off and the whole overlay goes quiet on stream within seconds
-  (fighters, nameplates, bubbles, duels, duel bars, banners, announcements, loot chests and coins, effects, the
-  welcome fight and the status text, with no sound and a transparent background) while duels, chat commands, loot and
+  (fighters, nameplates, bubbles, duels, duel bars, banners, announcements, loot chests and coins, the chat boss,
+  effects, the welcome fight and the status text, with no sound and a transparent background) while duels, chat commands, loot and
   ranks keep working. While it is off the picture says **Hidden on stream** and a notice above the tabs on the mod page
   says the overlay is hidden on stream, with a **Show overlay** button to turn it back on. Turning it back on shows the
   present moment: fighters who are active now and any duel still running, with no replay of what happened while it was
@@ -187,7 +193,8 @@ The step has two quick picks of its own, each one saved on its own:
 
 To change them later: on the Rules tab's **Duels** section (`#rules/duels`) the reminder and compact replies are
 under **Chat bot**, and on its **Dollars** section (`#rules/dollars`) the loot timing is under **Loot drops**.
-**Show loot drops on the overlay** is with them, since it belongs to loot. Everything else about the overlay's look is on
+**Show loot drops on the overlay** is with them, since it belongs to loot. The **Chat boss** group there holds the
+boss fight length and the two boss payouts, and shows only on channels that run bosses. Everything else about the overlay's look is on
 the **Control room** tab, not on the Rules tab or in the setup steps.
 
 A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't

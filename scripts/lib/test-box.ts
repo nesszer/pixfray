@@ -39,13 +39,14 @@ export const DEV_VARS_LINE = "node -e '" + SCRIPT + "'";
 
 // The whole remote command for one job: setup, the .dev.vars line, the start marker, then the job under a time limit.
 // The rm: a box can keep an old build, or start from a saved copy that has one, and that would hide a test that needs
-// a build it did not make.
+// a build it did not make. It also drops the local test server's state (scripts/test-all.ts), or the daily limits of
+// earlier runs on the same box would fail e2e-local.
 export function jobRemote(job: Job, browser: BoxBrowser): string {
   return [
     ...BOX_PRELUDE,
     DEV_VARS_LINE,
     ...(job.browser ? [setupLine(browser)] : []),
-    "rm -rf .cloudflare/output",
+    "rm -rf .cloudflare/output .cloudflare/e2e-state",
     "echo " + STARTED,
     "timeout 480 " + (job.browser ? "env " + browserEnv(browser) + " " : "") + job.command,
   ].join("\n");

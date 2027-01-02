@@ -32,7 +32,9 @@ Step-by-step guide: [docs/STREAMER_SETUP.md](docs/STREAMER_SETUP.md).
 | `!ranks` | The top fighters |
 | `!daily` | Once per live stream: earn an upgrade point (`!checkin` still works with a rename hint) |
 | `!wallet` / `!pay @name 10` | Your PixFray dollars, and sending some |
-| `!fray` | How to join, with a link to your fighter page |
+| `!fray` | A link to make your fighter, or to the one you have |
+| `!boss` | Broadcaster or mod, live stream only: bring a chat boss to the stream |
+| `!hit` | Hit the chat boss (5 hits each, 4 s apart; no reply) |
 | `!new` | The newest PixFray release and a link to the changelog |
 
 `!changelog` and `!top` still work with a rename hint. `!pet`, `!stats`, `!look` and `!elo` are retired

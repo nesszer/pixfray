@@ -66,6 +66,10 @@ export const DEFAULT_CONFIG = {
   lootOwnedRare: 50,
   // Whether open overlays show the drop: a chest on the arena floor while its window is open, and each grab.
   lootOverlay: true,
+  // Chat boss: how long a fight lasts, and what each saved hitter gets when chat wins or it gets away.
+  bossSec: 90,
+  bossWinDollars: 10,
+  bossLossDollars: 3,
   // Whether open overlays show anything on stream: off hides fighters, effects and sound (also off when the link has show=0).
   overlayShown: true,
   // Whether open overlays show chat bubbles and win taunts over fighters (also off when the link has bubbles=0).
@@ -413,6 +417,8 @@ export type Snapshot = {
   serverNow: number;
   /** The loot drop as overlays show it. */
   loot: LootShow;
+  /** The chat boss as overlays show it. */
+  boss?: BossShow;
   /** The weekly crown champion's user id, "" when none (server/crown.ts). */
   crown: { championId: string };
 };
@@ -424,6 +430,25 @@ export type LootShow = {
   openedAt: number;
   closesAt: number;
   grabs: { userId: string; login: string; prize: string }[];
+};
+
+/** One counted !hit on the open boss. */
+export type BossHit = { n: number; userId: string; name: string; damage: number };
+/** The top hitter of a fight: most damage, a tie to whoever reached it first. */
+export type BossTop = { userId: string; name: string; damage: number };
+/** How a boss fight ended, sent to overlays on the ending push. */
+export type BossResult = { won: boolean; hitters: number; top: BossTop | null; pay: number; paid: string[] };
+/** The chat boss as overlays show it: the snapshot's boss and the live { type: "boss" } message. No fight: openedAt and
+ * closesAt 0. hit and result ride only on live pushes. */
+export type BossShow = {
+  openedAt: number;
+  closesAt: number;
+  bossId: string;
+  name: string;
+  hp: number;
+  maxHp: number;
+  hit?: BossHit;
+  result?: BossResult;
 };
 
 /** Whether Twitch posted a line, and its drop_reason code (or the error) when it didn't. */

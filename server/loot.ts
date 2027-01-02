@@ -30,11 +30,11 @@ export const LOOT_SUMMARY_GIVE_UP_MS = 180_000;
 export const LOOT_OPEN_STALE_MS = 30_000;
 export const LOOT_LINE_GAP_MS = 1100;
 
-/** The loot channels: LOOT_CHANNELS (JSON array of logins or "*" for every channel, set from site.config.js), else none. */
-export function lootChannels(env: Pick<Env, "LOOT_CHANNELS"> | undefined): string[] {
+/** A channel list binding (JSON array of logins or "*" for every channel), lowercased and checked; anything else is empty. */
+export function parseChannelList(raw: string | undefined): string[] {
   let list: unknown;
   try {
-    list = JSON.parse(env?.LOOT_CHANNELS || "[]");
+    list = JSON.parse(raw || "[]");
   } catch {
     return [];
   }
@@ -43,6 +43,24 @@ export function lootChannels(env: Pick<Env, "LOOT_CHANNELS"> | undefined): strin
     .filter((c): c is string => typeof c === "string")
     .map((c) => c.toLowerCase())
     .filter((c) => c === "*" || LOGIN.test(c));
+}
+
+/** A config check: a whole number in range. */
+export const intIn =
+  (min: number, max: number) =>
+  (value: unknown): boolean =>
+    typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+/** The loot config checks besides lootEveryMin and lootOverlay (server/game.ts CONFIG_CHECKS). */
+export const LOOT_CONFIG_CHECKS = {
+  lootWindowSec: intIn(10, 300),
+  lootStreamerLuck: intIn(0, 100),
+  lootOwnedCommon: intIn(1, 500),
+  lootOwnedRare: intIn(1, 500),
+};
+
+/** The loot channels: LOOT_CHANNELS (JSON array of logins or "*" for every channel, set from site.config.js), else none. */
+export function lootChannels(env: Pick<Env, "LOOT_CHANNELS"> | undefined): string[] {
+  return parseChannelList(env?.LOOT_CHANNELS);
 }
 
 /** Whether a channel runs loot drops: "*" in the list means every channel. */
@@ -92,7 +110,7 @@ export function rollLoot(
     for (const kind of tier === "common" ? COMMON_KINDS : RARE_KINDS) {
       const price = cosmeticPrice(kind, config);
       if (price === null) continue;
-      for (const item of COSMETICS[kind]) if (!item.loot) full.push({ kind, id: item.id, price });
+      for (const item of COSMETICS[kind]) if (!item.loot && !item.boss) full.push({ kind, id: item.id, price });
     }
   const pool = full.filter((x) => !(owned[x.kind] || []).includes(x.id));
   if (pool.length) {
@@ -169,4 +187,25 @@ export function lootSummary(rows: LootRow[], backInMin: number | null): string {
     text = next;
   }
   return text + "." + back;
+}
+
+/** How many on-demand !drop drops a moderator may open per channel per UTC day (the broadcaster is not limited). */
+export const MOD_DROPS_PER_DAY = 10;
+const DAY_MS = 86400000;
+/** The room's database, all the gate needs: naming ChannelRoom here pulls the whole Worker into the page tests' types. */
+type SqlRoom = { ctx: { storage: { sql: SqlStorage } } };
+/** Gate for a mod's !drop: "check" returns the refusal text (or "" when allowed); "count" records one opened drop. */
+export function modDropGate(room: SqlRoom, now: number, mode: "check" | "count"): string {
+  const day = Math.floor(now / DAY_MS);
+  if (mode === "count") {
+    room.ctx.storage.sql.exec(
+      "INSERT INTO loot_manual (day, n) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET n = n + 1",
+      day,
+    );
+    return "";
+  }
+  const row = room.ctx.storage.sql.exec<{ n: number }>("SELECT n FROM loot_manual WHERE day = ?", day).toArray()[0];
+  return (row?.n ?? 0) >= MOD_DROPS_PER_DAY
+    ? `Mods can open ${MOD_DROPS_PER_DAY} loot drops a day. Try again after 00:00 UTC.`
+    : "";
 }

@@ -184,6 +184,7 @@ export const REASONS: Record<string, string> = {
   already_unlocked: "your wins already unlock it.",
   hats_not_for_sale: "hats aren't for sale on this channel.",
   loot_only: "only a loot drop in chat gives that one.",
+  boss_only: "only the top hitter on a beaten boss gets that one.",
   unknown_item: "that item isn't in the shop anymore.",
   item_locked: "buy that item first.",
   invalid_build: "that build slot isn't yours yet.",
