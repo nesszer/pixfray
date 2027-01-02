@@ -15,7 +15,7 @@ export function typedChannel(raw: string): string {
 /** The duelists' attack picture: where it sits on their sheet, as public/assets/characters.json has it. */
 export const ATTACKS: Record<string, { url: string; cell: { x: number; y: number; w: number; h: number } }> = {
   "crimson-warlord": { url: "/assets/crimson-warlord.png", cell: { x: 1024, y: 0, w: 128, h: 83 } },
-  "shuten-oni": { url: "/assets/shuten-oni.png", cell: { x: 640, y: 0, w: 128, h: 84 } },
+  "shuten-oni": { url: "/assets/shuten-oni-rest.png", cell: { x: 384, y: 0, w: 128, h: 84 } },
   "twin-blade": { url: "/assets/twin-blade.png", cell: { x: 1008, y: 0, w: 126, h: 98 } },
   "red-swordswoman": { url: "/assets/red-swordswoman.png", cell: { x: 1024, y: 0, w: 128, h: 89 } },
 };

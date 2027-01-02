@@ -9,6 +9,8 @@ import type { Player } from "./overlay-stage.ts";
 /** A character catalog entry (assets/characters.json, /api/catalog) as addSprite reads it. */
 type CatalogItem = {
   url?: unknown;
+  /** Split boss sheets: walk/attack/ko frames live here, loaded after the idle sheet arrives. */
+  restUrl?: unknown;
   frames?: unknown;
   animations?: Record<string, unknown>;
   fps?: unknown;
@@ -30,6 +32,8 @@ export type Sprite = Omit<CatalogItem, "frames" | "animations" | "fps" | "walk">
   fps: number;
   fit?: number;
   walk?: { image: HTMLImageElement; frames: Frame[]; ready: boolean };
+  /** The image that holds a frame: the rest sheet for a split boss's non-idle frames once it has loaded. */
+  imageFor?: (frame: Frame) => HTMLImageElement;
   /** Starts loading the sheets; the draw loop calls it for whoever is on stage. Later calls do nothing. */
   load: () => void;
 };
@@ -72,28 +76,37 @@ function addSprite(id: string, item: CatalogItem) {
   if (!item || typeof item.url !== "string" || sprites.has(id)) return;
   const url = new URL(item.url, location.href);
   if (url.origin !== location.origin) return;
+  const { walk: rawWalk, restUrl: rawRest, ...itemRest } = item;
+  const restParsed = typeof rawRest === "string" ? new URL(rawRest, location.href) : null;
+  const restUrl = restParsed && restParsed.origin === location.origin ? restParsed : null;
   const animations: Record<string, Frame[]> = {};
+  const restAnimations: Record<string, Frame[]> = {};
   for (const [name, list] of Object.entries(item.animations || {})) {
     const frames = validFrames(list);
-    if (frames.length) animations[name] = frames;
+    if (!frames.length) continue;
+    if (restUrl && name !== "idle") restAnimations[name] = frames;
+    else animations[name] = frames;
   }
+  const restFrames = new Set<Frame>(Object.values(restAnimations).flat());
   const image = new Image();
-  const { walk: rawWalk, ...rest } = item;
+  const restSheet = restUrl ? { image: new Image(), ready: false, failed: false } : null;
   const walk = readWalk(rawWalk);
   const sprite: Sprite = {
-    ...rest,
+    ...itemRest,
     frames: validFrames(item.frames),
     animations,
     image,
     loaded: false,
     failed: false,
     fps: Math.max(1, Math.min(30, Number(item.fps) || 8)),
+    imageFor: (frame) => (restSheet?.ready && restFrames.has(frame) ? restSheet.image : image),
     // Only characters on stage are fetched: the whole catalog is about 18 MB, on the connection the stream goes out on.
     load() {
       if (!image.src) {
         image.src = url.href;
         setTimeout(() => (sprite.failed ||= !sprite.loaded), SLOW_MS);
       }
+      if (restSheet && restUrl && !restSheet.image.src && sprite.loaded) restSheet.image.src = restUrl.href;
       if (walk && sprite.walk && !sprite.walk.image.src) sprite.walk.image.src = walk.url;
     },
   };
@@ -102,12 +115,32 @@ function addSprite(id: string, item: CatalogItem) {
       sprite.frames = [{ x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight }];
     sprite.loaded = sprite.frames.length > 0;
     sprite.failed = !sprite.loaded;
-    if (sprite.loaded) sprite.fit = bulkFit(image, sprite.frames[0]!); // loaded means frames is not empty
+    if (sprite.loaded) {
+      sprite.fit = bulkFit(image, sprite.frames[0]!); // loaded means frames is not empty
+      // The rest sheet (walk/attack/ko) is fetched in the background after the idle sheet arrives, during the entrance.
+      if (restSheet && restUrl && !restSheet.image.src) restSheet.image.src = restUrl.href;
+    }
   };
   image.onerror = () => {
     sprite.failed = true;
     setTimeout(() => image.removeAttribute("src"), RETRY_MS); // load() may ask again
   };
+  if (restSheet) {
+    restSheet.image.onload = () => {
+      const w = restSheet.image.naturalWidth,
+        h = restSheet.image.naturalHeight;
+      if (!w || !h || ![...restFrames].every((f) => f.x + f.w <= w && f.y + f.h <= h)) {
+        restSheet.failed = true;
+        return;
+      }
+      restSheet.ready = true;
+      Object.assign(sprite.animations, restAnimations);
+    };
+    restSheet.image.onerror = () => {
+      restSheet.failed = true;
+      setTimeout(() => restSheet.image.removeAttribute("src"), RETRY_MS);
+    };
+  }
   if (walk) {
     const w = { image: new Image(), frames: walk, ready: false };
     w.image.onload = () => {

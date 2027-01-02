@@ -36,10 +36,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const idleDir = path.join(outDir, "idle");
   const catalog: CatalogEntry[] = JSON.parse(fs.readFileSync(path.join(outDir, "characters.json"), "utf8"));
   fs.mkdirSync(idleDir, { recursive: true });
+  const builtIn = (entry: CatalogEntry) =>
+    entry.url === `/assets/${entry.id}.png` || entry.url === `/assets/${entry.id}-idle.png`;
   for (const entry of catalog) {
-    if (entry.url !== `/assets/${entry.id}.png`) continue;
-    const sheet = fs.readFileSync(path.join(outDir, `${entry.id}.png`));
+    if (!builtIn(entry)) continue;
+    const sheet = fs.readFileSync(path.join(outDir, entry.url.slice("/assets/".length)));
     fs.writeFileSync(path.join(idleDir, `${entry.id}.png`), idlePicture(sheet, entry));
   }
-  console.log(`wrote ${catalog.filter((e) => e.url === `/assets/${e.id}.png`).length} idle pictures to ${idleDir}`);
+  console.log(`wrote ${catalog.filter(builtIn).length} idle pictures to ${idleDir}`);
 }

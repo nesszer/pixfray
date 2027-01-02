@@ -311,12 +311,19 @@ function drawFighter(
     sprite && picked
       ? showWalk({ ready: Boolean(sprite.walk?.ready), moving, ko, striking: Boolean(anim && progress > 0), y: p.y })
       : false;
-  const image = sprite && picked ? (walking && sprite.walk ? sprite.walk.image : sprite.image) : undefined;
   const frame =
     sprite && picked
       ? walking && sprite.walk
         ? sprite.walk.frames[walkIndex(ac + p.phase)]! // !: walk has 4 frames
         : picked.frame
+      : undefined;
+  const image =
+    sprite && frame
+      ? walking && sprite.walk
+        ? sprite.walk.image
+        : sprite.imageFor
+          ? sprite.imageFor(frame)
+          : sprite.image
       : undefined;
   const pose =
     sprite && picked && single && !drawn
