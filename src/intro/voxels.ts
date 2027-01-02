@@ -109,6 +109,19 @@ const MOVING = 0,
   HIDDEN = 2;
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
 
+/**
+ * Marks floats start..end of a buffer to be sent. Three sends and clears the ranges only when the mesh is drawn, so a
+ * hidden mesh keeps one range that grows, not a list that does.
+ */
+export function growRange(attr: THREE.BufferAttribute, start: number, end: number): void {
+  for (const r of attr.updateRanges) {
+    start = Math.min(start, r.start);
+    end = Math.max(end, r.start + r.count);
+  }
+  attr.clearUpdateRanges();
+  attr.addUpdateRange(start, end - start);
+}
+
 export class VoxelFighter {
   declare size: number;
   declare height: number;
@@ -249,7 +262,10 @@ export class VoxelFighter {
     const { home, from, spin, push, rnd, delay, count, placed } = this,
       out = this.mesh.instanceMatrix.array,
       pushed = pointer !== null || this.settling;
-    let moving = false;
+    let moving = false,
+      wrote = false,
+      lo = count,
+      hi = -1;
     for (let i = 0; i < count; i++) {
       const k = i * 3;
       const a = easeOut(Math.min(1, Math.max(0, (t - delay[i]! * 0.55) / 0.45))); // in range: k and i stay below count
@@ -287,6 +303,9 @@ export class VoxelFighter {
         placed[i] = HIDDEN;
         out.fill(0, m, m + 15);
         out[m + 15] = 1;
+        wrote = true;
+        if (i < lo) lo = i;
+        hi = i;
         continue;
       }
       if (hk > 0 && a === 1) {
@@ -305,6 +324,9 @@ export class VoxelFighter {
       const atHome = a === 1 && ex === 0 && ey === 0 && ez === 0;
       if (atHome && !force && placed[i] === HOME) continue;
       placed[i] = atHome ? HOME : MOVING;
+      wrote = true;
+      if (i < lo) lo = i;
+      hi = i;
       const r = 1 - a,
         sc = a < 1 ? 0.18 + 0.82 * a * a : 1;
       // the matrix by hand (what THREE.Matrix4.compose gives for this turn, size and place): this runs for tens of
@@ -339,7 +361,11 @@ export class VoxelFighter {
       out[m + 15] = 1;
     }
     this.settling = moving;
-    this.mesh.instanceMatrix.needsUpdate = true;
+    if (wrote) {
+      const attr = this.mesh.instanceMatrix;
+      growRange(attr, lo * 16, (hi + 1) * 16);
+      attr.needsUpdate = true;
+    }
     this.mesh.visible = t > 0;
   }
 }

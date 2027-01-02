@@ -14,6 +14,7 @@
     "types/dom.ts",
     "tests/browser-parse.test.ts",
     "tests/voxels.test.ts",
+    "tests/start-props.test.ts",
     "tests/crown-overlay.test.ts",
     "tests/overlay.test.ts",
     "tests/overlay-boss.test.ts",
